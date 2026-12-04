@@ -454,14 +454,15 @@ ShowName=
 
 [Rules]
 ; One rule per line:
-;   alias = [/exe:<program>] [/class:<window class>] [/desktop:<n>] [/follow] [/off] <text or re:regex>
+;   alias = [/exe:<program>] [/class:<window class>] [/desktop:<n>] [/follow] [/mirror] [/off] <text or re:regex>
 ; The text is matched anywhere in the title (re: for a regular expression);
 ; it may be empty when /exe: is given. /class: narrows a rule to one window
 ; class (quote it if it contains spaces) - what a program row in the list
 ; becomes when it is given a desktop or switched off. /desktop:<n> moves
 ; matching windows to that desktop when they appear (or their title changes
 ; into matching); /follow switches along. /desktop:all shows them on every
-; desktop instead. /off keeps the rule but switches it off.
+; desktop instead. /mirror shows matching windows on the other PC through
+; Glissando when they appear. /off keeps the rule but switches it off.
 ; The alias names the rule and its saved positions. Order matters: the first
 ; matching rule wins. Easiest to create from the window menu.
 ; Examples:
@@ -531,14 +532,14 @@ ConfigList(section) {
     return list
 }
 
-; alias = [/exe:<program>] [/class:<window class>] [/computer:<name,name>] [/desktop:<n>] [/follow] [/off] <text or re:regex>
+; alias = [/exe:<program>] [/class:<window class>] [/computer:<name,name>] [/desktop:<n>] [/follow] [/mirror] [/off] <text or re:regex>
 ; "" when neither a text nor a program is given - a rule needs one of them.
 ; /class: takes a quoted value when the class has spaces ("GDI+ Hook Window
 ; Class"). /computer: limits the rule to those computers (the config is
 ; shared between machines through the synced folder); none = every computer.
 ParseRuleValue(alias, value) {
     r := { alias: alias, pattern: "", regex: false, exe: "", exeRegex: false
-        , cls: "", computers: "", desktop: 0, follow: false, enabled: true }
+        , cls: "", computers: "", desktop: 0, follow: false, mirror: false, enabled: true }
     rest := Trim(value)
     loop {
         if RegExMatch(rest, "^/exe:(\S+)\s*(.*)$", &m) {
@@ -558,6 +559,9 @@ ParseRuleValue(alias, value) {
             r.follow := true, rest := m[1]
         } else if RegExMatch(rest, "^/off(?:\s+(.*))?$", &m) {
             r.enabled := false, rest := m[1]
+        } else if RegExMatch(rest, "i)^/mirror(?:\s+(.*))?$", &m) {
+            ; shown on the other PC through Glissando when it appears
+            r.mirror := true, rest := m[1]
         } else
             break
     }
@@ -581,6 +585,8 @@ RuleValue(r) {
         v .= "/desktop:" (r.desktop < 0 ? "all" : r.desktop) " "
     if r.follow
         v .= "/follow "
+    if RuleMirror(r)
+        v .= "/mirror "
     if !r.enabled
         v .= "/off "
     v .= (r.regex ? "re:" : "") r.pattern
@@ -591,6 +597,12 @@ RuleValue(r) {
 ; class condition existed have no cls property at all.
 RuleClass(r) {
     return r.HasProp("cls") ? r.cls : ""
+}
+
+; Does the rule send its windows to the other PC (/mirror)? Rules built in
+; the GUI before the flag existed have no property.
+RuleMirror(r) {
+    return r.HasProp("mirror") && r.mirror
 }
 
 ; The computers a rule is limited to, "" for all; a comma-separated list as
@@ -990,6 +1002,91 @@ PatternFor(key) {
 }
 
 ; =============================================================================
+;  Glissando - /mirror rules show windows on the other PC
+; =============================================================================
+; Glissando (keyboard, mouse and window mirroring between two PCs) takes the
+; registered window message GLISSANDO_CMD on its hidden window, titled exactly
+; "Glissando" in Glissando.exe. wParam 1 = mirror window lParam (1 done, 0
+; not), 3 = status of window lParam (+1 other PC linked, +4 a mirror shown
+; here, +8 that mirror is being dragged over right now). The mirror on the
+; other PC is a window "<title> - Glissando mirror" that the DalSegno there
+; places by its own rules.
+
+GlissandoCmd(cmd, hwnd := 0) {
+    static msg := DllCall("RegisterWindowMessage", "str", "GLISSANDO_CMD", "uint")
+    prevDetect := A_DetectHiddenWindows, prevMode := A_TitleMatchMode
+    DetectHiddenWindows(true), SetTitleMatchMode(3)
+    target := 0
+    try target := WinExist("Glissando ahk_exe Glissando.exe")
+    DetectHiddenWindows(prevDetect), SetTitleMatchMode(prevMode)
+    if !target
+        return -1   ; no Glissando running
+    ; with a timeout: the scan shares its thread with the keyboard and mouse
+    ; hooks, and a Glissando that hangs must not hold up the PC
+    result := 0
+    ok := DllCall("SendMessageTimeout", "ptr", target, "uint", msg, "ptr", cmd, "ptr", hwnd
+        , "uint", 0x2, "uint", 300, "ptr*", &result)   ; SMTO_ABORTIFHUNG
+    return ok ? result : -1
+}
+
+IsGlissandoMirrorTitle(title) {
+    return title = "Glissando mirror" || SubStr(title, -19) = " - Glissando mirror"
+}
+
+; A mirror window here that follows the pointer, dragged over from the other PC.
+GlissandoCarrying(hwnd) {
+    try {
+        if (StrLower(WinGetProcessName(hwnd)) != "glissando.exe")
+            return false
+    } catch
+        return false
+    r := GlissandoCmd(3, hwnd)
+    return r > 0 && (r & 8)
+}
+
+HasMirrorRules() {
+    global titleRules
+    for rule in titleRules
+        if (rule.enabled && RuleMirror(rule))
+            return true
+    return false
+}
+
+; Called from the scan for a new window or a title change: the first active
+; /mirror rule that matches sends the window to the other PC - only when the
+; title CHANGED into matching (exe-only rules: new windows only), like the
+; desktop rules. True when settled (mirrored, nothing to do, or Glissando
+; cannot: not running, the other PC not linked); false to try again on the
+; next scan (the window may still be too small or untitled).
+MirrorRuleSweep(hwnd, title, oldTitle) {
+    global titleRules
+    info := BaseInfo(hwnd)
+    if (info = "")
+        return !(title = "" || IsCloaked(hwnd))
+    if (StrLower(info.exe) = "glissando.exe")
+        return true   ; a mirror from the other PC - never sent back
+    for rule in titleRules {
+        if (!rule.enabled || !RuleMirror(rule) || !RuleMatches(rule, info))
+            continue
+        if (rule.pattern != "") {
+            if (oldTitle != "" && RuleTitleMatches(rule, oldTitle))
+                return true   ; matched before too - no new event
+        } else if (oldTitle != "")
+            return true       ; exe-only rules act on new windows only
+        r := GlissandoCmd(1, hwnd)
+        if (r = 1) {
+            Trace("mirror rule " rule.alias ": " TraceWin(hwnd) " sent to the other PC")
+            return true
+        }
+        st := GlissandoCmd(3, 0)
+        Trace("mirror rule " rule.alias ": " TraceWin(hwnd) " not sent (cmd " r ", status " st ")")
+        ; not running, or running without the other PC: nothing to wait for
+        return st <= 0 || !(st & 1)
+    }
+    return true
+}
+
+; =============================================================================
 ;  The window scan - one timer feeding both modules
 ; =============================================================================
 
@@ -1065,12 +1162,23 @@ ScanWindowsBody() {
             ; always have.
             ; key: the identity the window was placed under; "*" for the
             ; windows found at start (never placed, never re-placed)
-            winInfo[hwnd] := { seen: A_TickCount, setup: setup, done: firstScan, title: ""
+            winInfo[hwnd] := { seen: A_TickCount, born: A_TickCount, setup: setup, done: firstScan, title: ""
                 , key: firstScan ? "*" : "" }
             if !firstScan
                 Trace("new window " TraceWin(hwnd))
         }
         info := winInfo[hwnd]
+        ; A Glissando mirror being dragged over the edge from the other PC
+        ; follows the pointer until the drop: never placed while carried, and
+        ; once dropped it stays where it was let go, as if moved by hand.
+        ; Asked only in a new mirror's first seconds (a carry lasts 30 s at most).
+        if (!firstScan && A_TickCount - info.born < 35000 && IsGlissandoMirrorTitle(title)
+            && GlissandoCarrying(hwnd)) {
+            if !info.HasProp("hand")
+                Trace("glissando mirror " hwnd " carried over the edge - left where it is dropped")
+            info.done := true, info.hand := true
+            continue
+        }
         t := QpcMs()
         ready := WindowReady(hwnd)
         tReady := QpcMs() - t
@@ -1126,6 +1234,16 @@ ScanWindowsBody() {
                 ; is shown), and a single early attempt was silently lost.
                 info.deskOld := info.title, info.deskSince := A_TickCount
             }
+        }
+        ; /mirror rules: a new window, or one whose title changed into
+        ; matching, goes to the other PC through Glissando. Never the windows
+        ; found at start (a restart would send them all away again). Repeated
+        ; like the desktop sweep while the window is still settling.
+        if (!firstScan && title != "" && title != info.title && !info.HasProp("mirOld") && HasMirrorRules())
+            info.mirOld := info.title, info.mirSince := A_TickCount
+        if (info.HasProp("mirOld") && ready) {
+            if (MirrorRuleSweep(hwnd, title, info.mirOld) || A_TickCount - info.mirSince > PLACEMENT_GRACE_MS)
+                info.DeleteProp("mirOld"), info.DeleteProp("mirSince")
         }
         if (info.HasProp("deskOld") && ready) {
             t := QpcMs()

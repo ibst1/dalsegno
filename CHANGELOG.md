@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- New rule flag `/mirror`: a matching window is shown on the other PC
+  through Glissando when it appears (or its title changes into matching),
+  and is hidden here as with any Glissando mirror. The mirror on the other
+  PC is a window titled `<title> - Glissando mirror`, which the DalSegno
+  there places with a rule of its own (match it by title:
+  `/exe:Glissando.exe re:Report - Glissando mirror$`). Nothing happens when
+  Glissando is not running or the other PC is not linked; windows open when
+  DalSegno starts are left alone. Config file only for now, no GUI control.
+
+- A Glissando mirror being dragged over the edge from the other PC is never
+  moved while it follows the pointer, and stays where it is dropped.
+
 ## 2.2.0 (2026-10-13)
 
 - The "Moved by rule" notice has a "Follow" button: it switches to the
