@@ -194,8 +194,9 @@ Left-click the tray icon opens the desktop picker when Desktops is on;
 
 ```ini
 [Rules]
-; alias = [/exe:<program>] [/class:<window class>] [/computer:<name,name>] [/desktop:<n>] [/follow] [/off] <text or re:regex>
+; alias = [/exe:<program>] [/class:<window class>] [/computer:<name,name>] [/desktop:<n>] [/follow] [/mirror] [/off] <text or re:regex>
 preview         = Preview
+report          = /exe:Viewer.exe /mirror Report
 history         = /exe:msedge.exe CustomerHistoryPopup
 expanto         = /desktop:5 re:^Expanto$
 spotify         = /exe:spotify.exe /desktop:2 /follow
@@ -221,6 +222,18 @@ old             = /desktop:2 /off re:^Something$
   title changes into matching; `/follow` switches along. `/desktop:all`
   shows them on every desktop instead (Windows' "Show this window on all
   desktops").
+- `/mirror` shows matching windows on the other PC through
+  [Glissando](https://github.com/ibst1/glissando) when they appear or their
+  title changes into matching: DalSegno sends Glissando's `GLISSANDO_CMD`
+  message, the window is mirrored (and hidden here, by Glissando's setting).
+  Nothing happens when Glissando is not running or the other PC is not
+  linked; windows open when DalSegno starts are left alone. On the other PC
+  the mirror is a window `<title> - Glissando mirror` of `Glissando.exe`,
+  placed by that PC's DalSegno like any window - give it a rule there that
+  matches the title (`/exe:Glissando.exe re:Report - Glissando mirror$`; not
+  `/class:`, which changes between Glissando builds) and save its position
+  with a CapsLock drag. A mirror dragged over the edge from the other PC is
+  left alone while it follows the pointer and stays where it is dropped.
 - `/off` keeps the rule but switches it off.
 - The alias is the rule's key: its saved positions are stored under
   `rule:<alias>` in the positions file. It is generated from the text when a
