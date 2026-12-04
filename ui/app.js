@@ -66,6 +66,8 @@ const STR = {
     computersTip: 'The computers the rule applies on, comma-separated. Empty: every computer. The config is shared between computers through the synced folder.',
     foreignTip: 'This rule applies on {0} only, so it does nothing on {1}.',
     noDesktop: '(none)', followLbl: 'follow',
+    mirrorLbl: 'on the other PC',
+    mirrorTip: 'Show the rule\'s windows on the other PC through Glissando when they appear or their title changes into matching (hidden here meanwhile). Nothing happens without Glissando or when the other PC is not linked. On the other PC the window is "<title> - Glissando mirror", placed by the DalSegno there.',
     confirmDeleteRule: 'Delete the rule for {0}, and its saved positions in every monitor setup?',
     upTip: 'Move the rule up - earlier rules win', downTip: 'Move the rule down',
     // windows without rules
@@ -178,6 +180,8 @@ const STR = {
     computersTip: 'De datorer regeln gäller på, kommaseparerade. Tomt: alla datorer. Inställningarna delas mellan datorerna via den synkade mappen.',
     foreignTip: 'Regeln gäller bara på {0} och gör därför ingenting på {1}.',
     noDesktop: '(inget)', followLbl: 'följ efter',
+    mirrorLbl: 'på andra datorn',
+    mirrorTip: 'Visa regelns fönster på andra datorn via Glissando när de öppnas eller deras titel ändras så att den matchar (de döljs här så länge). Inget händer utan Glissando eller när andra datorn inte är ansluten. På andra datorn heter fönstret "<titel> - Glissando mirror" och placeras av DalSegno där.',
     confirmDeleteRule: 'Ta bort regeln för {0}, och dess sparade positioner i alla skärmuppsättningar?',
     upTip: 'Flytta regeln uppåt - tidigare regler vinner', downTip: 'Flytta regeln nedåt',
     refresh: 'Uppdatera', refreshTip: 'Läs in de öppna fönstren igen',
@@ -494,7 +498,7 @@ function rowsForSetup(setup = curSetup) {
     const pos = byKey.get('rule:' + r.alias) || null;
     const posAnywhere = anyRulePos.has(r.alias);
     return { kind: 'rule', rule: r, pos, foreign: !ruleOnComputer(r, pc),
-             inert: !posAnywhere && !Number(r.desktop) };
+             inert: !posAnywhere && !Number(r.desktop) && !Number(r.mirror) };
   });
   const known = new Set(st.rules.map(r => 'rule:' + r.alias));
   // the rules in their own order (it decides which wins), then positions of
@@ -529,7 +533,8 @@ function patternCell(r, isNew) {
     `<span class="pre"> · ${esc(t('programLbl'))}</span>` +
     `<input type="text" class="r-exe" data-alias="${a}" value="${esc(exe)}" placeholder="${esc(t('exePh'))}">` +
     `<span class="pre"> · ${esc(t('computerLbl'))}</span>` +
-    `<input type="text" class="r-computers" data-alias="${a}" value="${esc(r.computers || '')}" placeholder="${esc(t('computersPh'))}" title="${esc(t('computersTip'))}">`;
+    `<input type="text" class="r-computers" data-alias="${a}" value="${esc(r.computers || '')}" placeholder="${esc(t('computersPh'))}" title="${esc(t('computersTip'))}">` +
+    `<label class="rx" title="${esc(t('mirrorTip'))}"><input type="checkbox" class="r-mirror" data-alias="${a}"${Number(r.mirror) ? ' checked' : ''}> ${esc(t('mirrorLbl'))}</label>`;
 }
 
 // the computer a setup key belongs to (its last segment), and whether a
@@ -656,7 +661,7 @@ const listed = row => !row.foreign || revealed.has(row.rule.alias);
 // just-created rule stays visible until it gets a position or desktop.
 const shownInRules = row => row.kind !== 'rule'
   || revealed.has(row.rule.alias)
-  || (!row.foreign && (!!row.pos || !!Number(row.rule.desktop)));
+  || (!row.foreign && (!!row.pos || !!Number(row.rule.desktop) || !!Number(row.rule.mirror)));
 
 function editingRow() {
   const ae = document.activeElement;
@@ -727,6 +732,7 @@ function ruleFromRow(tr) {
     computers: (tr.querySelector('.r-computers') || { value: '' }).value.trim(),
     desktop: desk ? Number(desk.value) : 0,
     follow: follow && follow.checked ? 1 : 0,
+    mirror: tr.querySelector('.r-mirror')?.checked ? 1 : 0,
     enabled: enabled && enabled.checked ? 1 : 0
   };
 }
@@ -752,14 +758,14 @@ $('posBody').addEventListener('change', e => {
            enabled: tr.querySelector('.p-enabled').checked ? 1 : 0 });
     return;
   }
-  const editable = ['r-pattern', 'r-regex', 'r-exe', 'r-computers', 'r-enabled', 'r-desktop', 'r-follow'].some(c => el.classList.contains(c));
+  const editable = ['r-pattern', 'r-regex', 'r-exe', 'r-computers', 'r-enabled', 'r-desktop', 'r-follow', 'r-mirror'].some(c => el.classList.contains(c));
   if (!editable) return;
   const r = ruleFromRow(tr);
   if (tr.classList.contains('new')) {
     if (!r.pattern && !r.exe) return;
     awaitingState = true;
     addPending = true;
-    post({ action: 'addRule', pattern: r.pattern, regex: r.regex, exe: r.exe, computers: r.computers, desktop: r.desktop, follow: r.follow });
+    post({ action: 'addRule', pattern: r.pattern, regex: r.regex, exe: r.exe, computers: r.computers, desktop: r.desktop, follow: r.follow, mirror: r.mirror });
     return;
   }
   if (!r.pattern && !r.exe) return;   // a rule needs a text or a program

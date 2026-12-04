@@ -236,6 +236,7 @@ PushState() {
             , "exe", r.exe, "exeRegex", r.exeRegex ? 1 : 0, "cls", RuleClass(r)
             , "computers", RuleComputers(r)
             , "desktop", r.desktop, "follow", r.follow ? 1 : 0
+            , "mirror", RuleMirror(r) ? 1 : 0
             , "enabled", r.enabled ? 1 : 0))
     dhk := Map()
     for namn in ["MoveNext", "MovePrevious", "MoveFollowNext", "MoveFollowPrevious"
@@ -521,6 +522,8 @@ UiSetRule(msg) {
         r.desktop := Integer(msg["desktop"])
     if msg.Has("follow")
         r.follow := msg["follow"] ? true : false
+    if msg.Has("mirror")
+        r.mirror := msg["mirror"] ? true : false
     if msg.Has("enabled")
         r.enabled := msg["enabled"] ? true : false
     if (r.pattern = "" && r.exe = "")
@@ -543,7 +546,8 @@ UiAddRule(msg) {
         , regex: msg.Has("regex") && msg["regex"] ? true : false
         , exe: exeRegex ? SubStr(exe, 4) : exe, exeRegex: exeRegex, cls: "", computers: computers
         , desktop: msg.Has("desktop") ? Integer(msg["desktop"]) : 0
-        , follow: msg.Has("follow") && msg["follow"] ? true : false, enabled: true })
+        , follow: msg.Has("follow") && msg["follow"] ? true : false
+        , mirror: msg.Has("mirror") && msg["mirror"] ? true : false, enabled: true })
     LoadConfig()
     PushState()
 }

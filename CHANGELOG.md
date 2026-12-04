@@ -9,7 +9,10 @@
   there places with a rule of its own (match it by title:
   `/exe:Glissando.exe re:Report - Glissando mirror$`). Nothing happens when
   Glissando is not running or the other PC is not linked; windows open when
-  DalSegno starts are left alone. Config file only for now, no GUI control.
+  DalSegno starts are left alone. In the GUI: "Show on the other PC
+  (Glissando)" in the window menu's save/rule dialog (ticking it sends the
+  window over at once), and "on the other PC" on every rule row of the
+  list. A rule with only this flag is kept: it is not pruned as empty.
 
 - A Glissando mirror being dragged over the edge from the other PC is never
   moved while it follows the pointer, and stays where it is dropped.

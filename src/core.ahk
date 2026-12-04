@@ -147,6 +147,8 @@ Tr(id) {
         "dlgNoDesktop",   "(none)",
         "dlgAllDesktops", "All desktops",
         "dlgFollow",      "follow",
+        "dlgMirror",      "Show on the other PC (Glissando)",
+        "mirrorNotSent",  "Glissando could not show the window on the other PC (not running, or the other PC is not linked). The rule is saved and acts on the next such window.",
         "dlgOk",          "OK",
         "dlgCancel",      "Cancel",
         "ruleNotInTitle", "The text is not part of this window's title - nothing saved:",
@@ -255,6 +257,8 @@ Tr(id) {
         "dlgNoDesktop",   "(inget)",
         "dlgAllDesktops", "Alla skrivbord",
         "dlgFollow",      "följ efter",
+        "dlgMirror",      "Visa på andra datorn (Glissando)",
+        "mirrorNotSent",  "Glissando kunde inte visa fönstret på andra datorn (kör inte, eller andra datorn är inte ansluten). Regeln är sparad och gäller nästa sådant fönster.",
         "dlgOk",          "OK",
         "dlgCancel",      "Avbryt",
         "ruleNotInTitle", "Texten finns inte i fönstrets titel - inget sparades:",
@@ -777,8 +781,8 @@ DeleteRule(alias) {
             try IniDelete(posIni, p["section"])
 }
 
-; A rule with no desktop and no saved position in ANY monitor setup does
-; nothing - remove it. A rule that still has a position on another computer's
+; A rule with no desktop, no /mirror and no saved position in ANY monitor
+; setup does nothing - remove it. A rule that still has a position on another computer's
 ; setup is kept; that is why a rule can show no position here and stay listed.
 PruneEmptyRules() {
     global titleRules
@@ -788,7 +792,7 @@ PruneEmptyRules() {
             havePos[SubStr(p["key"], 6)] := true
     removed := 0
     for r in titleRules.Clone()
-        if (!havePos.Has(r.alias) && !(r.HasProp("desktop") ? r.desktop : 0))
+        if (!havePos.Has(r.alias) && !(r.HasProp("desktop") ? r.desktop : 0) && !RuleMirror(r))
             (DeleteRule(r.alias), removed += 1)
     if removed
         LoadConfig()
@@ -1807,6 +1811,9 @@ TmSaveOrRule(hwnd) {
             ctl["follow"].Value := (rule && rule.follow) ? 1 : 0
         }
     }
+    ; /mirror: the rule's windows go to the other PC through Glissando
+    ctl["mirror"] := g.AddCheckbox("xm y+12", Tr("dlgMirror"))
+    ctl["mirror"].Value := (rule && RuleMirror(rule)) ? 1 : 0
     ctl["save"] := g.AddCheckbox("xm y+12 Checked", Tr("dlgSavePos"))
     ok := g.AddButton("xm y+18 w100 Default", Tr("dlgOk"))
     cancel := g.AddButton("x+8 w100", Tr("dlgCancel"))
@@ -1836,6 +1843,7 @@ RuleDialogOk(g, hwnd, alias, ctl, info) {
             desktop := -1
     }
     follow := ctl.Has("follow") && ctl["follow"].Value ? true : false
+    mirror := ctl.Has("mirror") && ctl["mirror"].Value ? true : false
     ; the program condition of a title rule; "" = the rule keeps what it has
     ; (a regex program has no checkbox), "-" = no program condition
     exeCond := ctl.Has("exeOnly") ? (ctl["exeOnly"].Value ? info.exe : "-") : ""
@@ -1858,10 +1866,19 @@ RuleDialogOk(g, hwnd, alias, ctl, info) {
     g.Hide()
     thisPc := true
     SetTimer(RuleDialogApply.Bind(hwnd, alias, pattern, regex, enabled, keepPos, useProg
-        , desktop, follow, info.exe, exeCond, thisPc), -1)
+        , desktop, follow, info.exe, exeCond, thisPc, mirror), -1)
 }
 
-RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop, follow, exe, exeCond, thisPc) {
+; A rule just given /mirror applies to the window it was made from at once,
+; as a desktop does: the window goes to the other PC now.
+MirrorNow(hwnd) {
+    if !WinExist(hwnd)
+        return
+    if (GlissandoCmd(1, hwnd) != 1)
+        Notify(Tr("mirrorNotSent"), Tr("appTitle"))
+}
+
+RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop, follow, exe, exeCond, thisPc, mirror := false) {
     global g_ruleDlg
     if g_ruleDlg {
         try g_ruleDlg.Destroy()
@@ -1873,8 +1890,9 @@ RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop,
         r := RuleByAlias(alias)
         if (r = "")
             return
+        wasMirror := RuleMirror(r)
         r.pattern := pattern, r.regex := regex, r.enabled := enabled
-        r.desktop := desktop, r.follow := follow
+        r.desktop := desktop, r.follow := follow, r.mirror := mirror
         ; ticked: keep a list that already names this computer, otherwise
         ; this computer alone; cleared: every computer
         if !thisPc
@@ -1902,14 +1920,16 @@ RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop,
             Notify(Format(Tr("ruleOff"), alias), Tr("appTitle"))
         if (enabled && desktop)
             DesktopApplyToWindow(hwnd, desktop, follow)
+        if (enabled && mirror && !wasMirror)
+            MirrorNow(hwnd)
         PushStateSoon()
         return
     }
     if useProg {
-        if desktop {
-            ; a desktop for all windows of the program: a program rule, so
-            ; that the decision shows up as a row in the list
-            CreateRuleAndSave(hwnd, "", false, exe, desktop, follow, keepPos, computers)
+        if (desktop || mirror) {
+            ; a desktop (or the other PC) for all windows of the program: a
+            ; program rule, so that the decision shows up as a row in the list
+            CreateRuleAndSave(hwnd, "", false, exe, desktop, follow, keepPos, computers, mirror)
             return
         }
         key := KeyFor(hwnd)
@@ -1919,7 +1939,7 @@ RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop,
             SaveUnderKey(hwnd, key)
         return
     }
-    CreateRuleAndSave(hwnd, pattern, regex, exeCond = "-" ? "" : exeCond, desktop, follow, keepPos, computers)
+    CreateRuleAndSave(hwnd, pattern, regex, exeCond = "-" ? "" : exeCond, desktop, follow, keepPos, computers, mirror)
 }
 
 ; Writes a rule for the pattern (or the program, when the pattern is empty) -
@@ -1929,14 +1949,16 @@ RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop,
 ; NOTE: the parameter is keepPos, not savePos - AutoHotkey names are case
 ; insensitive, and a parameter called savePos shadows the function SavePos
 ; inside the body ("Integer has no method named Call").
-CreateRuleAndSave(hwnd, pattern, regex, exe, desktop, follow, keepPos, computers := "") {
+CreateRuleAndSave(hwnd, pattern, regex, exe, desktop, follow, keepPos, computers := "", mirror := false) {
     global configIni, titleRules, winInfo
     alias := ""
+    wasMirror := false
     for r in titleRules
         if (r.regex = regex && r.pattern == pattern && !r.exeRegex && StrLower(r.exe) = StrLower(exe)
             && RuleClass(r) = "") {
             alias := r.alias
-            r.enabled := true, r.desktop := desktop, r.follow := follow
+            wasMirror := RuleMirror(r) && r.enabled
+            r.enabled := true, r.desktop := desktop, r.follow := follow, r.mirror := mirror
             ; an identical rule made on another computer gains this one
             ; rather than getting a twin; "" widens it to every computer
             if (computers = "")
@@ -1949,7 +1971,8 @@ CreateRuleAndSave(hwnd, pattern, regex, exe, desktop, follow, keepPos, computers
     if (alias = "") {
         alias := SuggestAlias(pattern, exe)
         WriteRule({ alias: alias, pattern: pattern, regex: regex, exe: exe
-            , exeRegex: false, cls: "", computers: computers, desktop: desktop, follow: follow, enabled: true })
+            , exeRegex: false, cls: "", computers: computers, desktop: desktop, follow: follow
+            , mirror: mirror, enabled: true })
     }
     LoadConfig()
     ; identity and position first, the desktop move last: a window sent to
@@ -1975,6 +1998,8 @@ CreateRuleAndSave(hwnd, pattern, regex, exe, desktop, follow, keepPos, computers
     }
     if desktop
         DesktopApplyToWindow(hwnd, desktop, follow)
+    if (mirror && !wasMirror)
+        MirrorNow(hwnd)
     PushStateSoon()
 }
 
