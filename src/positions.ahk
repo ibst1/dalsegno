@@ -599,6 +599,13 @@ RescueWindow(hwnd) {
         WinGetPos(&x, &y, &w, &h, hwnd)
         if (w <= 0 || h <= 0 || RectOnScreen(x, y, w, h))
             return false
+        ; a slideshow or fullscreen video on a screen counted as off is the
+        ; user's own proof that the screen is on: it stays (the helper then
+        ; takes the screen as on - see DalSegnoPower.ahk)
+        if FillsAScreen(hwnd) {
+            Trace("rescue " TraceWin(hwnd) " - fills a screen, left there")
+            return false
+        }
         chain := RescueChain(hwnd), hop := RescueHop(x, y, w, h, 0)
         FitOnScreen(&x, &y, &w, &h)
         WinMove(x, y, w, h, hwnd)
@@ -635,6 +642,27 @@ RescueWindow(hwnd) {
     RescueRecord(hwnd, chain, hop)
     Trace("rescue minimized " TraceWin(hwnd) " -> " x "," y)
     return true
+}
+
+; True when the window covers a whole screen of the layout (that screen may
+; be counted as off): a PowerPoint slideshow, a fullscreen video. Per-monitor
+; aware, so the two rectangles are both physical pixels whatever the thread.
+FillsAScreen(hwnd) {
+    prev := DllCall("SetThreadDpiAwarenessContext", "ptr", -4, "ptr")   ; PER_MONITOR_AWARE_V2
+    try {
+        hMon := DllCall("MonitorFromWindow", "ptr", hwnd, "uint", 0, "ptr")   ; DEFAULTTONULL
+        if !hMon
+            return false
+        rc := Buffer(16), mi := Buffer(40, 0)
+        NumPut("UInt", 40, mi, 0)
+        if (!DllCall("GetWindowRect", "ptr", hwnd, "ptr", rc) || !DllCall("GetMonitorInfoW", "ptr", hMon, "ptr", mi))
+            return false
+        return NumGet(rc, 0, "Int") <= NumGet(mi, 4, "Int") && NumGet(rc, 4, "Int") <= NumGet(mi, 8, "Int")
+            && NumGet(rc, 8, "Int") >= NumGet(mi, 12, "Int") && NumGet(rc, 12, "Int") >= NumGet(mi, 16, "Int")
+    } finally {
+        if prev
+            DllCall("SetThreadDpiAwarenessContext", "ptr", prev, "ptr")
+    }
 }
 
 ; Sets a minimized window's restore rectangle (screen coordinates); it stays
