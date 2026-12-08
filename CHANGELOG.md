@@ -39,6 +39,15 @@
 
 - A Glissando mirror being dragged over the edge from the other PC is never
   moved while it follows the pointer, and stays where it is dropped.
+- Fix: a projector could be taken for a screen that is turned off, and a
+  PowerPoint slideshow on it was pulled back to the laptop - and the cursor
+  kept off it - until DalSegno was closed (a lecture hall at LU,
+  2026-12-04: the projector answered DDC/CI as "off" as soon as it was
+  plugged in). A window that fills a whole screen (a slideshow, a
+  fullscreen video) is now never moved off it by the keep-on-screen guard
+  or the rescue, and the power helper counts a screen with such a window on
+  it as on - for as long as the screen stays in the layout, whatever it
+  answers.
 
 ## 2.2.0 (2026-10-13)
 

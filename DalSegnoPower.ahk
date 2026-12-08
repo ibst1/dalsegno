@@ -17,6 +17,11 @@
 ;     runs) and now does not answer at all, or
 ;   - it never answers (no DDC, as some screens) while every screen that does
 ;     answer is off: screens are turned off together, leaving the desk.
+; A screen with a fullscreen window on it (a slideshow, a video) is on
+; whatever it answers - and stays on until it leaves the layout: projectors
+; and the AV boxes in front of them answer DDC as they please (a lecture-hall
+; projector at LU reported "off" the moment it was plugged in, 2026-12-04,
+; and the slideshow was pulled back to the laptop).
 ; The built-in screen of a laptop is never off (no DDC there; the lid takes it
 ; out of the layout). While Windows has the displays off itself (idle, sleep)
 ; and for 20 s after they come back, nothing is asked: every screen says off.
@@ -40,6 +45,7 @@ DllCall("SetWindowText", "ptr", A_ScriptHwnd, "str", "DalSegnoPower")
 powerMsg := DllCall("RegisterWindowMessage", "str", "DALSEGNO_POWER", "uint")
 debug := A_Args.Length && A_Args[1] = "/debug"
 state := Map()          ; device -> { offRuns, seenOn }
+inUse := Map()          ; "device|id" -> true: had a fullscreen window - on until it leaves the layout
 displayOn := true, displayOnSince := 0
 lastOff := "", lastInt := 0   ; the last report sent; "" before the first
 
@@ -68,7 +74,7 @@ OnPowerBroadcast(wParam, lParam, *) {
 }
 
 Poll() {
-    global displayOn, displayOnSince, state, lastOff, lastInt
+    global displayOn, displayOnSince, state, lastOff, lastInt, inUse
     if (!displayOn || (displayOnSince && A_TickCount - displayOnSince < 20000)) {
         ; nothing is asked, but the last answer is repeated: the main script
         ; forgets the screens that are off when it stops hearing from here
@@ -78,7 +84,13 @@ Poll() {
     }
     internal := InternalScreens()
     mons := []
-    for dev, h in Monitors() {
+    all := Monitors()
+    full := FullscreenMonitors()
+    ; a screen that left the layout is forgotten as in use
+    for k in [inUse*]
+        if !all.Has(StrSplit(k, "|")[1])
+            inUse.Delete(k)
+    for dev, h in all {
         n := DisplayNumber(dev)
         if (n < 1 || n > 32)
             continue
@@ -89,6 +101,16 @@ Poll() {
             s.seenOn := SeenOn(s.id)
         if internal.Has(dev) {
             mons.Push({ dev: dev, n: n, internal: true, answer: "on", s: s })
+            continue
+        }
+        key := dev "|" s.id
+        if (!inUse.Has(key) && full.Has(h)) {
+            inUse[key] := true
+            Log("in use (fullscreen window): " dev " " s.id)
+        }
+        if inUse.Has(key) {
+            s.offRuns := 0
+            mons.Push({ dev: dev, n: n, internal: false, answer: "on", s: s, inUse: true })
             continue
         }
         t0 := A_TickCount
@@ -119,7 +141,7 @@ Poll() {
             off := answering > 0 && answeringOff = answering
         if off
             offMask |= 1 << (m.n - 1)
-        line .= " " m.n (m.internal ? "=int" : "=" m.answer (m.HasProp("p") ? "(" m.p "," m.ms "ms)" : "")) (off ? "*OFF*" : "")
+        line .= " " m.n (m.internal ? "=int" : m.HasProp("inUse") ? "=inuse" : "=" m.answer (m.HasProp("p") ? "(" m.p "," m.ms "ms)" : "")) (off ? "*OFF*" : "")
     }
     Log("poll" line)
     lastOff := offMask, lastInt := intMask
@@ -135,6 +157,52 @@ Report(offMask, intMask) {
     SetTitleMatchMode "RegEx"
     for hwnd in WinGetList("i)\\DalSegno\.(ahk|exe)\b ahk_class ^AutoHotkey$")
         try PostMessage(powerMsg, offMask, intMask, , hwnd)
+}
+
+; HMONITOR -> true for every screen a visible window covers entirely: a
+; slideshow, a fullscreen video. Not maximized windows, not the desktop and shell, not click-through
+; overlays (WS_EX_TRANSPARENT), tool or no-activate windows, nor cloaked ones
+; (other virtual desktops). Per-monitor aware, so window and screen rectangles
+; are both in physical pixels whatever the scaling.
+FullscreenMonitors() {
+    out := Map()
+    prevHidden := A_DetectHiddenWindows
+    DetectHiddenWindows false
+    prev := DllCall("SetThreadDpiAwarenessContext", "ptr", -4, "ptr")   ; PER_MONITOR_AWARE_V2
+    try {
+        rc := Buffer(16), mi := Buffer(40, 0)
+        NumPut("UInt", 40, mi, 0)
+        for hwnd in WinGetList() {
+            try {
+                if (WinGetExStyle(hwnd) & 0x080000A0)   ; NOACTIVATE | TOOLWINDOW | TRANSPARENT
+                    continue
+                ; minimized ones are nowhere; maximized ones overhang their
+                ; screen by the frame on a screen without a taskbar - not fullscreen
+                if (WinGetMinMax(hwnd) != 0)
+                    continue
+                if (WinGetClass(hwnd) ~= "^(Progman|WorkerW|Shell_TrayWnd|Shell_SecondaryTrayWnd)$")
+                    continue
+                cloaked := 0
+                DllCall("dwmapi\DwmGetWindowAttribute", "ptr", hwnd, "uint", 14, "uint*", &cloaked, "uint", 4)
+                if cloaked
+                    continue
+                hMon := DllCall("MonitorFromWindow", "ptr", hwnd, "uint", 0, "ptr")   ; DEFAULTTONULL
+                if (!hMon || out.Has(hMon))
+                    continue
+                if !DllCall("GetWindowRect", "ptr", hwnd, "ptr", rc)
+                    || !DllCall("GetMonitorInfoW", "ptr", hMon, "ptr", mi)
+                    continue
+                if (NumGet(rc, 0, "Int") <= NumGet(mi, 4, "Int") && NumGet(rc, 4, "Int") <= NumGet(mi, 8, "Int")
+                    && NumGet(rc, 8, "Int") >= NumGet(mi, 12, "Int") && NumGet(rc, 12, "Int") >= NumGet(mi, 16, "Int"))
+                    out[hMon] := true
+            }
+        }
+    } finally {
+        if prev
+            DllCall("SetThreadDpiAwarenessContext", "ptr", prev, "ptr")
+        DetectHiddenWindows prevHidden
+    }
+    return out
 }
 
 ; device name -> HMONITOR, for every screen in the layout
