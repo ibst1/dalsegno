@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A web address as a rule's title (`http://mtcmdpgm01.lund.skane.se/`) is
+  trimmed to what the browser shows in the window title: no `http://` or
+  `https://`, no query or fragment, no trailing slash. A page without a title
+  of its own is titled by its address without them, so such a rule never
+  matched (2026-12-08).
+
 - A rule made with "Show on the other PC" ticked sends the window over at
   once in every case. It did not when an earlier rule also fitted the
   window, or when an identical rule had the flag already (so "Always show on

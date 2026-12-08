@@ -589,8 +589,25 @@ ParseRuleValue(alias, value) {
     if (SubStr(rest, 1, 3) = "re:")
         r.pattern := SubStr(rest, 4), r.regex := true
     else
-        r.pattern := rest
+        r.pattern := WebTitlePattern(rest)
     return (r.pattern = "" && r.exe = "") ? "" : r
+}
+
+; A web address used as a title pattern, cut to what a browser shows in the
+; window title. A page without a <title> of its own is titled by its address,
+; and Edge/Chrome leave out the scheme and the slash after a bare host:
+; "http://mtcmdpgm01.lund.skane.se/" never matched, the window read
+; "mtcmdpgm01.lund.skane.se/onkogenetik/..." (2026-12-08). Anything that is
+; not an address is returned as it is. Applied when the rule is read, so a
+; rule saved with the full address works too, and it is saved trimmed.
+WebTitlePattern(p) {
+    if !RegExMatch(p, "i)^(?:https?://)?(?:[a-z0-9-]+\.)+[a-z0-9-]+(?::\d+)?(?:/\S*)?$")
+        return p
+    if !RegExMatch(p, "i)^https?://|/")   ; a bare word with dots (WT Lund.xlsx, c.pdf) is a title
+        return p
+    p := RegExReplace(p, "i)^https?://")
+    p := RegExReplace(p, "[?#].*$")        ; the query and fragment are shown cut or not at all
+    return RTrim(p, "/")
 }
 
 RuleValue(r) {
