@@ -59,6 +59,17 @@ rulesOnly    := false
 ;          desktop rules: the title before the change, and when it changed
 winInfo := Map()
 firstScan := true
+; The setup this instance found at its first scan, and the one the instance
+; before had when a layout change restarted it (/setup=<key>, see
+; RestartAfterDisplayChange). Windows open at start are normally never placed;
+; when the setup changed across the restart they are, as an instance that
+; lived through the change placed them (PositionsPlace) before the restart
+; came in - Sectra's second Bildfönster stayed large on RS (2026-12-08).
+g_startSetup := ""
+g_prevSetup := ""
+for _arg in A_Args
+    if RegExMatch(_arg, "i)^/setup=(\S+)$", &_m)
+        g_prevSetup := _m[1]
 PLACEMENT_GRACE_MS := 10000
 
 ; =============================================================================
@@ -1198,9 +1209,14 @@ class SlowGuard {
 }
 
 ScanWindowsBody() {
-    global winInfo, firstScan, g_modPositions, g_modDesktops, g_windowCount
+    global winInfo, firstScan, g_modPositions, g_modDesktops, g_windowCount, g_startSetup, g_prevSetup
     tScan := QpcMs()
     setup := SetupKey()
+    if firstScan
+        g_startSetup := setup
+    ; windows open at start: left alone, unless the screens changed under them
+    ; (the restart after a layout change) - then placed like new ones
+    leave := firstScan && (g_prevSetup = "" || g_prevSetup = setup)
     alive := Map()
     tList := QpcMs()
     list := WinGetList()
@@ -1218,10 +1234,12 @@ ScanWindowsBody() {
             ; always have.
             ; key: the identity the window was placed under; "*" for the
             ; windows found at start (never placed, never re-placed)
-            winInfo[hwnd] := { seen: A_TickCount, born: A_TickCount, setup: setup, done: firstScan, title: ""
-                , key: firstScan ? "*" : "" }
+            winInfo[hwnd] := { seen: A_TickCount, born: A_TickCount, setup: setup, done: leave, title: ""
+                , key: leave ? "*" : "" }
             if !firstScan
                 Trace("new window " TraceWin(hwnd))
+            else if !leave
+                Trace("open at start, setup changed (" g_prevSetup " -> " setup "): placing " TraceWin(hwnd))
         }
         info := winInfo[hwnd]
         ; A Glissando mirror being dragged over the edge from the other PC
