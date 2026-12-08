@@ -556,7 +556,7 @@ UiAddRule(msg) {
 ; rule for the program and window class, positions included (PromoteProgram).
 UiPromoteProgram(msg) {
     key := Trim(msg["key"])
-    if (key = "" || SubStr(key, 1, 5) = "rule:")
+    if (key = "" || SubStr(key, 1, 5) = "rule:" || SubStr(key, 1, 7) = "mirror:")
         return
     PromoteProgram(key, msg.Has("desktop") ? Integer(msg["desktop"]) : 0
         , msg.Has("follow") && msg["follow"] ? true : false

@@ -100,6 +100,7 @@ Hold **CapsLock** (configurable) and right-click anywhere in a window:
 | Forget saved position | removes it for the current monitor setup |
 | Move to desktop ▸ / Move and follow ▸ | the desktops, current one disabled |
 | ☐ Show on all desktops | pins the window (checkable) |
+| ☐ Show on the other PC | mirrors the window to the other PC through [Glissando](https://github.com/ibst1/glissando) (ticked while mirrored; again stops it). On a mirror shown here: **Close this mirror**. Only while Glissando runs |
 
 The save item's dialog settles what the position applies to. For a window
 that matches no rule: *all windows of this program*, or *windows with … in
@@ -222,17 +223,19 @@ old             = /desktop:2 /off re:^Something$
   title changes into matching; `/follow` switches along. `/desktop:all`
   shows them on every desktop instead (Windows' "Show this window on all
   desktops").
-- `/mirror` shows matching windows on the other PC through
+- `/mirror` (written `/mirror:<computer>` by the dialog and the list: from
+  that computer only, as the rules are shared with the other PC) shows
+  matching windows on the other PC through
   [Glissando](https://github.com/ibst1/glissando) when they appear or their
   title changes into matching: DalSegno sends Glissando's `GLISSANDO_CMD`
   message, the window is mirrored (and hidden here, by Glissando's setting).
   Nothing happens when Glissando is not running or the other PC is not
   linked; windows open when DalSegno starts are left alone. On the other PC
-  the mirror is a window `<title> - Glissando mirror` of `Glissando.exe`,
-  placed by that PC's DalSegno like any window - give it a rule there that
-  matches the title (`/exe:Glissando.exe re:Report - Glissando mirror$`; not
-  `/class:`, which changes between Glissando builds) and save its position
-  with a CapsLock drag. A mirror dragged over the edge from the other PC is
+  the mirror is a window `<title> - Glissando mirror` of `Glissando.exe`
+  that carries its identity from here (see *Glissando* below): the DalSegno
+  there files it under `mirror:rule:<alias>`, so a CapsLock drag of the
+  mirror saves its position there without a rule of its own. A rule there
+  that matches the mirror's title still wins. A mirror dragged over the edge from the other PC is
   left alone while it follows the pointer and stays where it is dropped.
 - `/off` keeps the rule but switches it off.
 - The alias is the rule's key: its saved positions are stored under
@@ -243,12 +246,40 @@ old             = /desktop:2 /off re:^Something$
   the rule loses its positions. **Order matters** — the first matching rule
   wins.
 
+## Glissando
+
+[Glissando](https://github.com/ibst1/glissando) links two PCs (one keyboard
+and mouse, windows mirrored between them). DalSegno owns the window menu and
+the rules; Glissando owns the link. Everything here is in
+`src/glissando.ahk` and does nothing while Glissando is not running.
+
+- **Window menu**: *Show on the other PC* and *Close this mirror* (above).
+- **Mirror identities**: when a window is mirrored (by the menu, a `/mirror`
+  rule or Glissando's own tray and Win+Alt+M), Glissando asks this DalSegno
+  for the window's identity (`rule:<alias>` or `<program>|<class>`) and
+  carries it over; the mirror's window gets it as the property
+  `DalSegno.Identity`, and the DalSegno there gives the mirror the identity
+  `mirror:<identity>` - a position of its own, per monitor setup, like any
+  window.
+- **Shared rules**: the `[Rules]` section travels between the PCs whenever
+  it is edited and whenever the PCs link. `[Sync] RulesStamp` (UTC) is the
+  time of the last edit by hand; the newer table replaces the older one
+  whole. The very first exchange merges the two tables instead, tying every
+  rule to the computer it came from (`/computer:`), so behaviour on each PC
+  is unchanged until you untick *Only on this computer* for a rule. A rule
+  both PCs had alike stays shared; one alias with different contents keeps
+  this PC's version under the alias and the other's under
+  `<alias>-<computer>`. Rules the other PC has a position for
+  (`[Sync] PeerPositioned`) are never pruned. Positions are never shared:
+  each PC saves its own.
+
 ## Files
 
 | File | Purpose |
 | --- | --- |
 | `DalSegno.ahk` | the entry script (AutoHotkey v2) |
 | `src/core.ahk`, `src/positions.ahk`, `src/desktops.ahk`, `src/gui.ahk` | the core and the modules |
+| `src/glissando.ahk` | the Glissando link: menu items, mirror identities, shared rules |
 | `%AppData%\DalSegno\DalSegno config.ini` | settings and rules, per machine (UTF-16, created with defaults on first run; moved here from the script folder on first run of 2.1) |
 | `%AppData%\DalSegno\DalSegno positions.ini` | saved positions, per machine (UTF-16) |
 | `DalSegnoArrow.ahk` | the tray arrow helper |
@@ -276,6 +307,7 @@ dropping comments inside them.
 [IgnoreExe]    1=mstsc.exe           ; never touched
 [IgnoreTitles] 1=Bildfönster         ; never touched
 [General]      Language=sv
+[Sync]         RulesStamp=  PeerPositioned=   ; written by DalSegno (shared rules)
 ```
 
 ## IPC
@@ -296,6 +328,8 @@ hidden main window:
 | 9 | Open the save/rule dialog for window `lParam` |
 | 10 | Query window `lParam` (SendMessage): 1 = manageable, +2 = saved position, +4 = matches a rule |
 | 11 | Open the rename prompt for desktop `lParam` (1-based) |
+| 12 | Identity of window `lParam` (SendMessage): a global atom holding `rule:<alias>` or `<program>\|<class>`, 0 for none (Glissando) |
+| 13 | Hand Glissando the rules now (WM_COPYDATA; Glissando sends it when the PCs link) |
 | 100 | Ping — writes `ping.txt` next to the script (test hook) |
 
 ## Requirements

@@ -58,6 +58,7 @@ const STR = {
     activeGoneTip: 'The rule no longer exists - this position can never apply again',
     appliesPre: 'windows with', appliesPost: 'in the title', programLbl: 'program',
     appliesRuleGone: 'rule "{0}" (no longer exists)', appliesStd: 'all {0} windows',
+    appliesMirror: 'mirrors from the other PC of {0}', mirrorRowTip: 'A window mirrored here from the other PC through Glissando. Its position is saved here with a drag while the menu key is held; the rule itself lives on the other PC.',
     appliesRule: 'windows with "{0}" in the title', appliesRuleExe: '{1} windows with "{0}" in the title',
     savedFromTip: 'Saved from: {0}', noPosYet: 'no position yet',
     inertTip: 'This rule has no desktop and no position in this monitor setup yet, so it moves nothing here - but its windows are still its own: saving one puts the position under the rule. Pick a desktop, or save a matching window with {kSaveActive}.',
@@ -172,6 +173,7 @@ const STR = {
     activeGoneTip: 'Regeln finns inte längre - den här positionen kan aldrig gälla igen',
     appliesPre: 'fönster med', appliesPost: 'i titeln', programLbl: 'program',
     appliesRuleGone: 'regeln "{0}" (finns inte längre)', appliesStd: 'alla {0}-fönster',
+    appliesMirror: 'speglingar från andra datorn av {0}', mirrorRowTip: 'Ett fönster som speglas hit från andra datorn genom Glissando. Läget sparas här med en dragning medan menytangenten hålls nere; regeln finns på andra datorn.',
     appliesRule: 'fönster med "{0}" i titeln', appliesRuleExe: '{1}-fönster med "{0}" i titeln',
     savedFromTip: 'Sparat från: {0}', noPosYet: 'ingen position ännu',
     inertTip: 'Regeln har varken skrivbord eller position i den här skärmuppsättningen ännu och flyttar därför inget här - men dess fönster är fortfarande dess egna: sparar du ett hamnar positionen under regeln. Välj ett skrivbord, eller spara ett matchande fönster med {kSaveActive}.',
@@ -465,6 +467,19 @@ function ruleText(r) {
 }
 const ruleByAlias = alias => (st && st.rules.find(r => r.alias === alias)) || null;
 
+// "mirror:<identity>": a Glissando mirror of a window from the other PC, the
+// identity the DalSegno there gave it - a rule (shared with this PC) or a
+// program. In words: "mirrors from the other PC of <what the identity is>".
+function mirrorText(key) {
+  const inner = key.slice(7);
+  let what;
+  if (inner.startsWith('rule:')) {
+    const r = ruleByAlias(inner.slice(5));
+    what = r ? ruleText(r) : inner.slice(5);
+  } else what = t('appliesStd').replace('{0}', inner.split('|')[0]);
+  return t('appliesMirror').replace('{0}', what);
+}
+
 // The text a row can be found by: program, window class and saved-from
 // title for a position; text and program for a rule.
 function rowText(row) {
@@ -596,6 +611,12 @@ function posRow(row, idx, count) {
     // only the alias is left of a deleted rule - it is what the row is named by
     applies = esc(t('appliesRuleGone').replace('{0}', key.slice(5)));
     active = `<input type="checkbox" disabled title="${esc(t('activeGoneTip'))}">`;
+    desk = desktopCell({ desktop: 0, follow: 0 }, true);
+  } else if (key.startsWith('mirror:')) {
+    // a mirror from the other PC: its identity comes from there, so it cannot
+    // be turned into a rule here - Active and Desktop stay off
+    applies = esc(mirrorText(key));
+    active = `<input type="checkbox" disabled checked title="${esc(t('mirrorRowTip'))}">`;
     desk = desktopCell({ desktop: 0, follow: 0 }, true);
   } else {
     // exe|class: "all X windows", plus the class when the program has other
@@ -824,6 +845,7 @@ $('posBody').addEventListener('click', e => {
     } else {
       const key = tr.dataset.key;
       const what = key.startsWith('rule:') ? t('appliesRuleGone').replace('{0}', key.slice(5))
+                 : key.startsWith('mirror:') ? mirrorText(key)
                                            : t('appliesStd').replace('{0}', key.split('|')[0]);
       if (window.confirm(t('confirmRemoveProg').replace('{0}', what)))
         post({ action: 'forgetKey', key });

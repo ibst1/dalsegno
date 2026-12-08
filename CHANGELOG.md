@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Glissando in the window menu: **Show on the other PC** (ticked while the
+  window is mirrored; picking it again stops the mirror), and **Close this
+  mirror** on a mirror shown here from the other PC. Shown only while
+  Glissando runs; greyed out while the other PC is not linked.
+
+- Mirrors carry their identity. When a window is mirrored, Glissando asks
+  this DalSegno which rule (or program) the window falls under and carries
+  that to the other PC; the DalSegno there files the mirror under
+  `mirror:<identity>` - its own position, saved with a CapsLock drag like any
+  window. No title rule for `... - Glissando mirror` is needed any more (one
+  that exists still wins). In the list such a row reads "mirrors from the
+  other PC of ...".
+
+- Rules shared with the other PC through Glissando. Every edit by hand
+  stamps the table (`[Sync] RulesStamp`), and the newer table wins whole on
+  both PCs, deletions and order included. The first exchange merges
+  instead: every rule from both PCs is kept, each tied to the computer it
+  came from with `/computer:`, so nothing changes until a rule is widened
+  by hand. A rule the other PC has a position for is never pruned here.
+  `/mirror` rules written from now on read `/mirror:<computer>` and send
+  windows from that computer only, so a shared rule never sends a window
+  back.
+
 - New rule flag `/mirror`: a matching window is shown on the other PC
   through Glissando when it appears (or its title changes into matching),
   and is hidden here as with any Glissando mirror. The mirror on the other

@@ -20,7 +20,9 @@
 ;  2=move active window, 3=move+follow, 4=show name OSD, 5=reload config,
 ;  6=next desktop, 7=previous, 8=open the GUI, 9=save/rule dialog for a
 ;  window, 10=query a window's flags, 11=rename prompt for a desktop,
-;  100=ping (writes ping.txt). lParam: desktop N (cmd 1-3, 11) or hwnd (9, 10).
+;  12=a window's identity as a global atom (Glissando), 13=hand Glissando the
+;  rules (src/glissando.ahk), 100=ping (writes ping.txt). lParam: desktop N
+;  (cmd 1-3, 11) or hwnd (9, 10, 12).
 ; =============================================================================
 
 VD_KEY := "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops"
@@ -365,6 +367,8 @@ IpcCommand(wParam, lParam, msg, hwnd) {
         case 8: OpenUi()
         case 9: SetTimer(TmSaveOrRule.Bind(lParam), -1)   ; the save/rule dialog for window lParam
         case 11: SetTimer(RenameDesktopPrompt.Bind(lParam), -1)   ; the rename prompt for desktop lParam (1-based)
+        case 12: return IdentityAtom(lParam)   ; Glissando: window lParam's identity, a global atom (0 = none)
+        case 13: SetTimer(() => SendRulesToGlissando(true), -1)   ; Glissando: the link is up, send the rules
         case 10:   ; flags for window lParam: 1 = manageable, +2 = saved position, +4 = matches a rule
             key := ""
             try key := KeyFor(lParam)

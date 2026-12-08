@@ -148,6 +148,12 @@ Tr(id) {
         "dlgAllDesktops", "All desktops",
         "dlgFollow",      "follow",
         "dlgMirror",      "Show on the other PC (Glissando)",
+        "menuMirror",     "Show on the other PC",
+        "menuMirrorNoLink", "Show on the other PC (not linked)",
+        "menuMirrorClose", "Close this mirror",
+        "rulesFromPeer",  "Rules from {1}: {2} rules taken over (edited there more recently).",
+        "rulesMerged",    "Rules shared with {1} for the first time: {2} rules from there added, each tied to its own computer. Untick \"Only on this computer\" to let a rule act on both.",
+        "appliesMirror",  "mirrors from the other PC of {1}",
         "mirrorNotSent",  "Glissando could not show the window on the other PC (not running, or the other PC is not linked). The rule is saved and acts on the next such window.",
         "dlgOk",          "OK",
         "dlgCancel",      "Cancel",
@@ -258,6 +264,12 @@ Tr(id) {
         "dlgAllDesktops", "Alla skrivbord",
         "dlgFollow",      "följ efter",
         "dlgMirror",      "Visa på andra datorn (Glissando)",
+        "menuMirror",     "Visa på andra datorn",
+        "menuMirrorNoLink", "Visa på andra datorn (inte ansluten)",
+        "menuMirrorClose", "Stäng speglingen",
+        "rulesFromPeer",  "Regler från {1}: {2} regler övertagna (ändrade där senare).",
+        "rulesMerged",    "Reglerna delas med {1} för första gången: {2} regler därifrån tillagda, var och en knuten till sin dator. Bocka ur \"Bara på den här datorn\" för att en regel ska gälla på båda.",
+        "appliesMirror",  "speglingar från andra datorn av {1}",
         "mirrorNotSent",  "Glissando kunde inte visa fönstret på andra datorn (kör inte, eller andra datorn är inte ansluten). Regeln är sparad och gäller nästa sådant fönster.",
         "dlgOk",          "OK",
         "dlgCancel",      "Avbryt",
@@ -543,7 +555,7 @@ ConfigList(section) {
 ; shared between machines through the synced folder); none = every computer.
 ParseRuleValue(alias, value) {
     r := { alias: alias, pattern: "", regex: false, exe: "", exeRegex: false
-        , cls: "", computers: "", desktop: 0, follow: false, mirror: false, enabled: true }
+        , cls: "", computers: "", desktop: 0, follow: false, mirror: false, mirrorFrom: "", enabled: true }
     rest := Trim(value)
     loop {
         if RegExMatch(rest, "^/exe:(\S+)\s*(.*)$", &m) {
@@ -563,9 +575,11 @@ ParseRuleValue(alias, value) {
             r.follow := true, rest := m[1]
         } else if RegExMatch(rest, "^/off(?:\s+(.*))?$", &m) {
             r.enabled := false, rest := m[1]
-        } else if RegExMatch(rest, "i)^/mirror(?:\s+(.*))?$", &m) {
-            ; shown on the other PC through Glissando when it appears
-            r.mirror := true, rest := m[1]
+        } else if RegExMatch(rest, "i)^/mirror(?::(\S+))?(?:\s+(.*))?$", &m) {
+            ; shown on the other PC through Glissando when it appears;
+            ; /mirror:<computer> only from that computer (the rules are
+            ; shared with the other PC, which must not send them back)
+            r.mirror := true, r.mirrorFrom := m[1], rest := m[2]
         } else
             break
     }
@@ -590,7 +604,7 @@ RuleValue(r) {
     if r.follow
         v .= "/follow "
     if RuleMirror(r)
-        v .= "/mirror "
+        v .= "/mirror" (RuleMirrorFrom(r) != "" ? ":" RuleMirrorFrom(r) : "") " "
     if !r.enabled
         v .= "/off "
     v .= (r.regex ? "re:" : "") r.pattern
@@ -607,6 +621,16 @@ RuleClass(r) {
 ; the GUI before the flag existed have no property.
 RuleMirror(r) {
     return r.HasProp("mirror") && r.mirror
+}
+
+; The computer a /mirror rule sends windows from ("" = any).
+RuleMirrorFrom(r) {
+    return r.HasProp("mirrorFrom") ? r.mirrorFrom : ""
+}
+
+; Does the rule send windows to the other PC from THIS computer?
+RuleMirrorHere(r) {
+    return RuleMirror(r) && (RuleMirrorFrom(r) = "" || StrLower(RuleMirrorFrom(r)) = StrLower(A_ComputerName))
 }
 
 ; The computers a rule is limited to, "" for all; a comma-separated list as
@@ -726,7 +750,14 @@ RuleByAlias(alias) {
 ; (the ini API rewrites the value in place); a new one is appended.
 WriteRule(r) {
     global configIni
+    ; a /mirror rule written here sends windows from here only: the rules are
+    ; shared with the other PC (src/glissando.ahk)
+    if (RuleMirror(r) && RuleMirrorFrom(r) = "")
+        r.mirrorFrom := A_ComputerName
+    else if !RuleMirror(r)
+        r.mirrorFrom := ""
     IniWrite(RuleValue(r), configIni, "Rules", r.alias)
+    RulesChanged()
 }
 
 ; Rewrites the whole [Rules] section in the given order. Order matters -
@@ -737,6 +768,7 @@ WriteRulesInOrder(rules) {
     try IniDelete(configIni, "Rules")
     for r in rules
         IniWrite(RuleValue(r), configIni, "Rules", r.alias)
+    RulesChanged()
 }
 
 ; A program row in the list ("all Notepad.exe windows" - the identity
@@ -745,6 +777,8 @@ WriteRulesInOrder(rules) {
 ; every monitor setup, move under the rule's key so nothing is lost.
 PromoteProgram(key, desktop, follow, enabled) {
     global posIni
+    if (SubStr(key, 1, 7) = "mirror:")
+        return ""   ; a mirror's identity comes from the other PC, not a program here
     parts := StrSplit(key, "|", , 2)
     if (parts.Length < 2 || parts[1] = "" || parts[2] = "")
         return ""
@@ -779,21 +813,29 @@ DeleteRule(alias) {
     for p in ListPositions()
         if (p["key"] = "rule:" alias)
             try IniDelete(posIni, p["section"])
+    RulesChanged()
 }
 
 ; A rule with no desktop, no /mirror and no saved position in ANY monitor
 ; setup does nothing - remove it. A rule that still has a position on another computer's
 ; setup is kept; that is why a rule can show no position here and stay listed.
+; Never a rule for another computer, or one the other PC has a position for
+; (the rules are shared with it, src/glissando.ahk) - and pruning is no edit
+; by hand: it does not make this PC's table the newer one.
 PruneEmptyRules() {
-    global titleRules
-    havePos := Map()
+    global titleRules, g_rulesQuiet
+    havePos := PeerPositionedAliases()
     for p in ListPositions()
         if (SubStr(p["key"], 1, 5) = "rule:")
             havePos[SubStr(p["key"], 6)] := true
     removed := 0
-    for r in titleRules.Clone()
-        if (!havePos.Has(r.alias) && !(r.HasProp("desktop") ? r.desktop : 0) && !RuleMirror(r))
-            (DeleteRule(r.alias), removed += 1)
+    g_rulesQuiet++
+    try {
+        for r in titleRules.Clone()
+            if (RuleOnThisComputer(r) && !havePos.Has(r.alias) && !(r.HasProp("desktop") ? r.desktop : 0) && !RuleMirror(r))
+                (DeleteRule(r.alias), removed += 1)
+    } finally
+        g_rulesQuiet--
     if removed
         LoadConfig()
     return removed
@@ -904,7 +946,7 @@ BaseInfo(hwnd, allowCloaked := false) {
     for frag in ignoreTitles
         if InStr(title, frag)
             return ""
-    return { title: title, cls: cls, exe: exe }
+    return { title: title, cls: cls, exe: exe, hwnd: hwnd }
 }
 
 ; The window's identity key, or "" for windows without one: everything
@@ -921,6 +963,12 @@ KeyForInfo(info) {
     for rule in titleRules
         if (rule.enabled && RuleMatches(rule, info))
             return "rule:" rule.alias
+    ; A Glissando mirror of a window the other PC's DalSegno knows: an
+    ; identity of its own, "mirror:<the source's identity>", so it keeps a
+    ; position here without a title rule (src/glissando.ahk)
+    if (StrLower(info.exe) = "glissando.exe" && info.HasProp("hwnd")
+        && (tag := MirrorIdentityTag(info.hwnd)) != "")
+        return "mirror:" tag
     ; Programs listed under [RulesOnlyExe] get no program-wide identity: a
     ; browser's popups are separate windows that would otherwise all share one
     ; position with every other window of the browser.
@@ -981,6 +1029,8 @@ IsCloaked(hwnd) {
 ; What a saved position applies to, in words: the rule's text or the program -
 ; never the one window it happened to be saved from.
 DescribeKey(key) {
+    if (SubStr(key, 1, 7) = "mirror:")
+        return Format(Tr("appliesMirror"), DescribeKey(SubStr(key, 8)))
     if (SubStr(key, 1, 5) = "rule:") {
         alias := SubStr(key, 6)
         r := RuleByAlias(alias)
@@ -1051,7 +1101,7 @@ GlissandoCarrying(hwnd) {
 HasMirrorRules() {
     global titleRules
     for rule in titleRules
-        if (rule.enabled && RuleMirror(rule))
+        if (rule.enabled && RuleMirrorHere(rule))
             return true
     return false
 }
@@ -1070,7 +1120,7 @@ MirrorRuleSweep(hwnd, title, oldTitle) {
     if (StrLower(info.exe) = "glissando.exe")
         return true   ; a mirror from the other PC - never sent back
     for rule in titleRules {
-        if (!rule.enabled || !RuleMirror(rule) || !RuleMatches(rule, info))
+        if (!rule.enabled || !RuleMirrorHere(rule) || !RuleMatches(rule, info))
             continue
         if (rule.pattern != "") {
             if (oldTitle != "" && RuleTitleMatches(rule, oldTitle))
@@ -1198,6 +1248,20 @@ ScanWindowsBody() {
             if (g_modPositions && info.done && info.key != "*" && !info.HasProp("hand")) {
                 k := KeyFor(hwnd)
                 if (k != "" && k != info.key) {
+                    info.done := false, info.seen := A_TickCount
+                    Trace("identity " hwnd " [" info.key "] -> [" k "], placing again")
+                }
+            }
+        }
+        ; a Glissando mirror's identity (from the other PC) can come a moment
+        ; after the window: placed under the program before it, the mirror
+        ; is placed again under its own - once, and never after a move by hand
+        if (g_modPositions && info.done && info.key != "*" && !info.HasProp("hand") && !info.HasProp("tagSeen")
+            && A_TickCount - info.born < PLACEMENT_GRACE_MS && IsGlissandoMirrorTitle(title)) {
+            k := KeyFor(hwnd)
+            if (SubStr(k, 1, 7) = "mirror:") {
+                info.tagSeen := true
+                if (k != info.key) {
                     info.done := false, info.seen := A_TickCount
                     Trace("identity " hwnd " [" info.key "] -> [" k "], placing again")
                 }
@@ -1659,6 +1723,7 @@ BuildWindowMenu(win, atWindow) {
             m.Add()
         added := DesktopMenuItems(m, win) || added
     }
+    added := GlissandoMenuItems(m, win, added) || added
     if !added
         return
     ; the eaten click never activated anything, so without claiming the

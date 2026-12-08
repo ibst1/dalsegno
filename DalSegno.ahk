@@ -31,6 +31,7 @@ Persistent
 #Include src\positions.ahk
 #Include src\desktops.ahk
 #Include src\gui.ahk
+#Include src\glissando.ahk
 
 if (A_Args.Length && A_Args[1] = "/selftest") {
     MigrateConfig()
@@ -84,6 +85,7 @@ if g_modDesktops
 OnMessage(DllCall("RegisterWindowMessage", "str", "DESKPILOT_CMD", "uint"), IpcCommand)
 OnMessage(DllCall("RegisterWindowMessage", "str", "DALSEGNO_CMD", "uint"), IpcCommand)
 OnMessage(0x404, OnTrayClick)   ; AHK_NOTIFYICON: left click on the tray icon
+GlissandoLinkInit()   ; the window menu's mirror item, mirror identities, rules shared with the other PC
 SetTimer(ScanWindows, 800)
 SetTimer(ModifierWatchdog, 100)   ; tracks the modifier's down/up for ModifierHeld's hold limit
 
