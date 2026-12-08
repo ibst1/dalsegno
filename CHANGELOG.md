@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A rule made with "Show on the other PC" ticked sends the window over at
+  once in every case. It did not when an earlier rule also fitted the
+  window, or when an identical rule had the flag already (so "Always show on
+  the other PC (rule)…" seemed to do nothing).
+
 - The window menu's Glissando part has **Always show on the other PC
   (rule)…**: the save/rule dialog with "Show on the other PC" ticked and
   "Save this window's position" off, so a rule for windows like this one is

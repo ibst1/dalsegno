@@ -1960,7 +1960,6 @@ RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop,
         r := RuleByAlias(alias)
         if (r = "")
             return
-        wasMirror := RuleMirror(r)
         r.pattern := pattern, r.regex := regex, r.enabled := enabled
         r.desktop := desktop, r.follow := follow, r.mirror := mirror
         ; ticked: keep a list that already names this computer, otherwise
@@ -1990,8 +1989,8 @@ RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop,
             Notify(Format(Tr("ruleOff"), alias), Tr("appTitle"))
         if (enabled && desktop)
             DesktopApplyToWindow(hwnd, desktop, follow)
-        if (enabled && mirror && !wasMirror)
-            MirrorNow(hwnd)
+        if (enabled && mirror)
+            MirrorNow(hwnd)   ; also when the rule had /mirror already: the window was asked for now
         PushStateSoon()
         return
     }
@@ -2022,12 +2021,10 @@ RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop,
 CreateRuleAndSave(hwnd, pattern, regex, exe, desktop, follow, keepPos, computers := "", mirror := false) {
     global configIni, titleRules, winInfo
     alias := ""
-    wasMirror := false
     for r in titleRules
         if (r.regex = regex && r.pattern == pattern && !r.exeRegex && StrLower(r.exe) = StrLower(exe)
             && RuleClass(r) = "") {
             alias := r.alias
-            wasMirror := RuleMirror(r) && r.enabled
             r.enabled := true, r.desktop := desktop, r.follow := follow, r.mirror := mirror
             ; an identical rule made on another computer gains this one
             ; rather than getting a twin; "" widens it to every computer
@@ -2047,9 +2044,18 @@ CreateRuleAndSave(hwnd, pattern, regex, exe, desktop, follow, keepPos, computers
     LoadConfig()
     ; identity and position first, the desktop move last: a window sent to
     ; another desktop is cloaked, and cloaked windows have no identity
+    ; /mirror: the window goes over now, whatever follows - an earlier rule
+    ; that also fits the window takes its position and desktop, but every
+    ; matching /mirror rule sends windows over (MirrorRuleSweep), and an
+    ; identical rule that had /mirror already was asked for again on purpose
+    ; (2026-12-08: "Always show on the other PC" sent nothing for either)
+    if mirror
+        MirrorNow(hwnd)
     key := KeyFor(hwnd)
     if (key = "") {
-        Notify(Tr("cannotHandleWin"), Tr("appTitle"))
+        if !mirror
+            Notify(Tr("cannotHandleWin"), Tr("appTitle"))
+        PushStateSoon()
         return
     }
     if (key != "rule:" alias) {
@@ -2068,8 +2074,6 @@ CreateRuleAndSave(hwnd, pattern, regex, exe, desktop, follow, keepPos, computers
     }
     if desktop
         DesktopApplyToWindow(hwnd, desktop, follow)
-    if (mirror && !wasMirror)
-        MirrorNow(hwnd)
     PushStateSoon()
 }
 
