@@ -6,7 +6,8 @@
 ; and the rules; Glissando owns the link. GlissandoCmd and the /mirror rules
 ; are in core.ahk; this file adds:
 ;
-; - the window menu's "Show on the other PC" (tick = mirrored now), and
+; - the window menu's "Show on the other PC" (tick = mirrored now), "Always
+;   show on the other PC (rule)..." (the save/rule dialog, /mirror ticked), and
 ;   "Close this mirror" on a mirror shown here from the other PC;
 ; - mirror identities. When a window is mirrored, Glissando asks this DalSegno
 ;   for the window's identity (DALSEGNO_CMD 12: a global atom holding
@@ -65,6 +66,10 @@ GlissandoMenuItems(m, win, separator) {
         m.Check(label)
     else if !(st & 1)
         m.Disable(label)
+    ; the same as a rule: the save/rule dialog with "Show on the other PC"
+    ; ticked - every window like this one goes over from now on (and this one
+    ; at once, when the PCs are linked)
+    m.Add(Tr("menuMirrorRule"), (*) => SetTimer(TmSaveOrRule.Bind(win, true), -1))
     return true
 }
 

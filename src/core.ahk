@@ -151,6 +151,7 @@ Tr(id) {
         "menuMirror",     "Show on the other PC",
         "menuMirrorNoLink", "Show on the other PC (not linked)",
         "menuMirrorClose", "Close this mirror",
+        "menuMirrorRule", "Always show on the other PC (rule)…",
         "rulesFromPeer",  "Rules from {1}: {2} rules taken over (edited there more recently).",
         "rulesMerged",    "Rules shared with {1} for the first time: {2} rules from there added, each tied to its own computer. Untick `"Only on this computer`" to let a rule act on both.",
         "appliesMirror",  "mirrors from the other PC of {1}",
@@ -267,6 +268,7 @@ Tr(id) {
         "menuMirror",     "Visa på andra datorn",
         "menuMirrorNoLink", "Visa på andra datorn (inte ansluten)",
         "menuMirrorClose", "Stäng speglingen",
+        "menuMirrorRule", "Visa alltid på andra datorn (regel)…",
         "rulesFromPeer",  "Regler från {1}: {2} regler övertagna (ändrade där senare).",
         "rulesMerged",    "Reglerna delas med {1} för första gången: {2} regler därifrån tillagda, var och en knuten till sin dator. Bocka ur `"Bara på den här datorn`" för att en regel ska gälla på båda.",
         "appliesMirror",  "speglingar från andra datorn av {1}",
@@ -1810,7 +1812,10 @@ SaveUnderKey(hwnd, key) {
 ; Doing it inside the button's own event handler - Destroy, then a config
 ; reload allocating new rule objects - corrupted a rule object's property
 ; table; deferring past the handler's return cured it.
-TmSaveOrRule(hwnd) {
+; forMirror: opened from the window menu's "Always show on the other PC":
+; the rule's /mirror tick is set, and saving the position here is off (the
+; window is shown over there; its place there is saved there).
+TmSaveOrRule(hwnd, forMirror := false) {
     global g_ruleDlg, rulesOnly, g_modDesktops
     info := BaseInfo(hwnd)
     if (info = "") {
@@ -1878,8 +1883,8 @@ TmSaveOrRule(hwnd) {
     }
     ; /mirror: the rule's windows go to the other PC through Glissando
     ctl["mirror"] := g.AddCheckbox("xm y+12", Tr("dlgMirror"))
-    ctl["mirror"].Value := (rule && RuleMirror(rule)) ? 1 : 0
-    ctl["save"] := g.AddCheckbox("xm y+12 Checked", Tr("dlgSavePos"))
+    ctl["mirror"].Value := (forMirror || rule && RuleMirror(rule)) ? 1 : 0
+    ctl["save"] := g.AddCheckbox("xm y+12" (forMirror ? "" : " Checked"), Tr("dlgSavePos"))
     ok := g.AddButton("xm y+18 w100 Default", Tr("dlgOk"))
     cancel := g.AddButton("x+8 w100", Tr("dlgCancel"))
     ok.OnEvent("Click", (*) => RuleDialogOk(g, hwnd, rule ? rule.alias : "", ctl, info))

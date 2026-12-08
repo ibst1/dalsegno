@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The window menu's Glissando part has **Always show on the other PC
+  (rule)…**: the save/rule dialog with "Show on the other PC" ticked and
+  "Save this window's position" off, so a rule for windows like this one is
+  made in the same step as the mirror (and the window goes over at once).
+
 - Glissando in the window menu: **Show on the other PC** (ticked while the
   window is mirrored; picking it again stops the mirror), and **Close this
   mirror** on a mirror shown here from the other PC. Shown only while

@@ -100,7 +100,7 @@ Hold **CapsLock** (configurable) and right-click anywhere in a window:
 | Forget saved position | removes it for the current monitor setup |
 | Move to desktop ▸ / Move and follow ▸ | the desktops, current one disabled |
 | ☐ Show on all desktops | pins the window (checkable) |
-| ☐ Show on the other PC | mirrors the window to the other PC through [Glissando](https://github.com/ibst1/glissando) (ticked while mirrored; again stops it). On a mirror shown here: **Close this mirror**. Only while Glissando runs |
+| ☐ Show on the other PC | mirrors the window to the other PC through [Glissando](https://github.com/ibst1/glissando) (ticked while mirrored; again stops it). **Always show on the other PC (rule)…** opens the save/rule dialog with *Show on the other PC* ticked, so every window like it goes over. On a mirror shown here: **Close this mirror**. Only while Glissando runs |
 
 The save item's dialog settles what the position applies to. For a window
 that matches no rule: *all windows of this program*, or *windows with … in
