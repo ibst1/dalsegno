@@ -21,8 +21,9 @@
 ;  6=next desktop, 7=previous, 8=open the GUI, 9=save/rule dialog for a
 ;  window, 10=query a window's flags, 11=rename prompt for a desktop,
 ;  12=a window's identity as a global atom (Glissando), 13=hand Glissando the
-;  rules (src/glissando.ahk), 100=ping (writes ping.txt). lParam: desktop N
-;  (cmd 1-3, 11) or hwnd (9, 10, 12).
+;  rules (src/glissando.ahk), 14=move a window to the current desktop without
+;  switching (Glissando, before it drives a mirrored window), 100=ping (writes
+;  ping.txt). lParam: desktop N (cmd 1-3, 11) or hwnd (9, 10, 12, 14).
 ; =============================================================================
 
 VD_KEY := "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops"
@@ -369,6 +370,7 @@ IpcCommand(wParam, lParam, msg, hwnd) {
         case 11: SetTimer(RenameDesktopPrompt.Bind(lParam), -1)   ; the rename prompt for desktop lParam (1-based)
         case 12: return IdentityAtom(lParam)   ; Glissando: window lParam's identity, a global atom (0 = none)
         case 13: SetTimer(() => SendRulesToGlissando(true), -1)   ; Glissando: the link is up, send the rules
+        case 14: return MoveToCurrentDesktop(lParam)   ; Glissando: 1 = window lParam is on this desktop now
         case 10:   ; flags for window lParam: 1 = manageable, +2 = saved position, +4 = matches a rule
             key := ""
             try key := KeyFor(lParam)
@@ -534,6 +536,33 @@ DesktopBringHere(hwnd) {
     try nr := DllCall("VirtualDesktopAccessor\GetWindowDesktopNumber", "ptr", hwnd, "int")
     if (nr >= 0 && nr != s.index - 1)
         try DllCall("VirtualDesktopAccessor\MoveWindowToDesktopNumber", "ptr", hwnd, "int", s.index - 1, "int")
+}
+
+; Glissando drives a mirrored window by bringing it to the front, and Windows
+; switches to the desktop a window is on when it comes to the front - the PC
+; jumped to another desktop under the user's hands whenever the mirror was
+; clicked (2026-12-08). Windows lets no program move another program's window
+; between desktops; the DLL can, so Glissando asks here first. 1 when the
+; window is on the current desktop (now or already), 0 when it could not be
+; moved - then Glissando leaves it where it is.
+MoveToCurrentDesktop(hwnd) {
+    global g_dllLoaded
+    if (!g_dllLoaded || !WinExist(hwnd))
+        return 0
+    s := ReadDesktopStatus()
+    if (!s || !s.index)
+        return 0
+    nr := -1
+    try nr := DllCall("VirtualDesktopAccessor\GetWindowDesktopNumber", "ptr", hwnd, "int")
+    if (nr = s.index - 1)
+        return 1
+    if (nr < 0)
+        return 0   ; pinned to all desktops, or not on any: not ours to move
+    try DllCall("VirtualDesktopAccessor\MoveWindowToDesktopNumber", "ptr", hwnd, "int", s.index - 1, "int")
+    try nr2 := DllCall("VirtualDesktopAccessor\GetWindowDesktopNumber", "ptr", hwnd, "int")
+    ok := IsSet(nr2) && nr2 = s.index - 1
+    Trace("glissando: " TraceWin(hwnd) " from desktop " (nr + 1) " to " s.index (ok ? "" : " FAILED"))
+    return ok ? 1 : 0
 }
 
 ; A rule with a desktop, applied to one window: moved if it is elsewhere,

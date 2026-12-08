@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix: clicking in a Glissando mirror could switch this PC to another virtual
+  desktop. Glissando brings the mirrored window to the front to drive it, and
+  Windows jumps to that window's desktop. Glissando now asks DalSegno first
+  (DALSEGNO_CMD 14) to move the window to the current desktop; Windows lets no
+  program move another program's window between desktops, the desktop DLL
+  can.
+
 - The window menu's Glissando part has **Always show on the other PC
   (rule)…**: the save/rule dialog with "Show on the other PC" ticked and
   "Save this window's position" off, so a rule for windows like this one is
