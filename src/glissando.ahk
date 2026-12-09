@@ -240,7 +240,15 @@ ImportPeerRules(text) {
     }
     if (peer.stamp = "" || peer.stamp < mine) {
         ; the other PC is behind (or has never shared): it gets ours - once
-        ; for this stamp, as Glissando hands its rules back each time ours go
+        ; for this pair of stamps, as Glissando hands its rules back each time
+        ; ours go. Once even when the send fails: with the other PC away,
+        ; Glissando answered every send with the old table again and the two
+        ; bounced it seven times a second (LU, 2026-12-08). When the link
+        ; comes up, Glissando asks for the rules anyway (DALSEGNO_CMD 13).
+        static answered := ""
+        if (answered = peer.stamp "|" mine)
+            return
+        answered := peer.stamp "|" mine
         SendRulesToGlissando(false)
         return
     }

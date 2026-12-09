@@ -8,6 +8,12 @@
   of its own is titled by its address without them, so such a rule never
   matched (2026-12-08).
 
+- Fix: with the other PC not linked, DalSegno and Glissando bounced the
+  rules between them several times a second (the other PC's older table
+  handed in, ours sent back, failing, and the old table handed in again).
+  An older table is now answered once per pair of stamps; the rules still go
+  over when the link comes up.
+
 - A rule made with "Show on the other PC" ticked sends the window over at
   once in every case. It did not when an earlier rule also fitted the
   window, or when an identical rule had the flag already (so "Always show on
