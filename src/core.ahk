@@ -160,6 +160,8 @@ Tr(id) {
         "dlgCancel",      "Cancel",
         "ruleNotInTitle", "The text is not part of this window's title - nothing saved:",
         "ruleShadowed",   "Rule «{1}» saved, but this window is caught by the earlier rule «{2}», which takes precedence. Reorder the rules in the list.",
+        "ruleLifted",     "Rule «{1}» was put before the rule «{2}», which would otherwise have caught the same windows.",
+        "ruleExists",     "The rule «{1}» already has that text - it was used instead of a new one.",
         "ruleSaved",      "Rule «{1}» = «{2}» created and the window's position saved. Windows with that text in the title now land here.",
         "ruleOff",        "Rule «{1}» is switched off - the position was not saved.",
         "ruleNoMatch",    "Rule «{1}» no longer matches this window - the position was not saved.",
@@ -277,6 +279,8 @@ Tr(id) {
         "dlgCancel",      "Avbryt",
         "ruleNotInTitle", "Texten finns inte i fönstrets titel - inget sparades:",
         "ruleShadowed",   "Regeln «{1}» sparades, men fönstret fångas av den tidigare regeln «{2}» som har företräde. Ändra ordningen i listan.",
+        "ruleLifted",     "Regeln «{1}» lades före regeln «{2}», som annars hade fångat samma fönster.",
+        "ruleExists",     "Regeln «{1}» har redan den texten - den användes i stället för en ny.",
         "ruleSaved",      "Regeln «{1}» = «{2}» skapad och fönstrets position sparad. Fönster med den texten i titeln hamnar nu här.",
         "ruleOff",        "Regeln «{1}» är avstängd - positionen sparades inte.",
         "ruleNoMatch",    "Regeln «{1}» matchar inte längre fönstret - positionen sparades inte.",
@@ -1027,6 +1031,128 @@ RuleMatches(rule, info) {
 RuleTitleMatches(rule, title) {
     try return rule.regex ? RegExMatch(title, rule.pattern) : InStr(title, rule.pattern)
     return false
+}
+
+; --- duplicate and shadowed rules --------------------------------------------
+; The first matching rule wins, so a rule behind an earlier one that catches
+; the same windows never acts: it gets no position and no desktop, and the
+; table grows a dead row each time the same window is given a rule again
+; (2026-12-09: three Patienthistorik rules and four for the attachment popup
+; on one PC, only the oldest of each in use). A new rule is therefore never
+; written behind such a rule: an identical one is reused, and a narrower one
+; goes in front of the rule that would have caught its windows.
+
+; Do the two rules apply on at least one common computer? "" = every computer.
+RulesShareComputer(a, b) {
+    ca := RuleComputers(a), cb := RuleComputers(b)
+    if (ca = "" || cb = "")
+        return true
+    for x in StrSplit(ca, ",")
+        for y in StrSplit(cb, ",")
+            if (StrLower(Trim(x)) = StrLower(Trim(y)))
+                return true
+    return false
+}
+
+; Does rule a catch every window rule b catches (where both apply)? Decided
+; for plain text only - a regex says nothing certain about another pattern:
+; a's text inside b's (case-insensitive, as matching is), a's program and
+; window class no narrower than b's.
+RuleCovers(a, b) {
+    if (a.regex || b.regex || a.exeRegex || b.exeRegex || !RulesShareComputer(a, b))
+        return false
+    if (a.exe != "" && StrLower(a.exe) != StrLower(b.exe))
+        return false
+    if (RuleClass(a) != "" && StrLower(RuleClass(a)) != StrLower(RuleClass(b)))
+        return false
+    if (a.pattern = "")
+        return true
+    return b.pattern != "" && InStr(b.pattern, a.pattern)
+}
+
+; An existing rule with the same text, regex flag, program and class - on any
+; computer - or "". Case-insensitive, like the matching itself.
+FindIdenticalRule(pattern, regex, exe, exeRegex := false, cls := "") {
+    global titleRules
+    for r in titleRules
+        if (r.regex = regex && StrLower(r.pattern) = StrLower(pattern) && r.exeRegex = exeRegex
+            && StrLower(r.exe) = StrLower(exe) && StrLower(RuleClass(r)) = StrLower(cls))
+            return r
+    return ""
+}
+
+; Widens an existing rule's computers to cover a new rule's ("" = every computer).
+AddRuleComputers(r, computers) {
+    if (RuleComputers(r) = "")
+        return
+    if (computers = "") {
+        r.computers := ""
+        return
+    }
+    for c in StrSplit(computers, ",") {
+        c := Trim(c)
+        found := false
+        for have in StrSplit(RuleComputers(r), ",")
+            if (StrLower(Trim(have)) = StrLower(c))
+                found := true
+        if (!found && c != "")
+            r.computers := RuleComputers(r) "," c
+    }
+}
+
+; The first enabled rule before the given one that catches all its windows
+; (by the patterns alone), or "".
+EarlierCoveringRule(alias) {
+    global titleRules
+    target := RuleByAlias(alias)
+    if (target = "")
+        return ""
+    for r in titleRules {
+        if (r.alias = alias)
+            return ""
+        if (r.enabled && RuleCovers(r, target))
+            return r
+    }
+    return ""
+}
+
+; Moves the rule to just before another one and reloads. True when moved.
+MoveRuleBefore(alias, beforeAlias) {
+    global titleRules
+    idx := 0, before := 0
+    for i, r in titleRules {
+        if (r.alias = alias)
+            idx := i
+        if (r.alias = beforeAlias)
+            before := i
+    }
+    if (!idx || !before || idx < before)
+        return false
+    r := titleRules.RemoveAt(idx)
+    titleRules.InsertAt(before, r)
+    WriteRulesInOrder(titleRules)
+    LoadConfig()
+    return true
+}
+
+; A rule just created or edited: put it in front of an earlier rule that would
+; catch its windows - by the patterns, or (given the window it was made from)
+; by what that window actually falls under. Returns the alias it was moved in
+; front of, or "".
+LiftShadowedRule(alias, hwnd := 0) {
+    other := EarlierCoveringRule(alias)
+    if (other = "" && hwnd && WinExist(hwnd)) {
+        key := KeyFor(hwnd)
+        if (SubStr(key, 1, 5) = "rule:" && SubStr(key, 6) != alias) {
+            r := RuleByAlias(alias), info := BaseInfo(hwnd)
+            if (r != "" && info != "" && r.enabled && RuleMatches(r, info))
+                other := RuleByAlias(SubStr(key, 6))
+        }
+    }
+    if (other = "" || !MoveRuleBefore(alias, other.alias))
+        return ""
+    Notify(Format(Tr("ruleLifted"), alias, other.alias), Tr("appTitle"))
+    return other.alias
 }
 
 IsRulesOnly(exe) {
@@ -1991,6 +2117,8 @@ RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop,
             r.exe := exeCond, r.exeRegex := false
         WriteRule(r)
         LoadConfig()
+        if enabled
+            LiftShadowedRule(alias, hwnd)
         ; the position is saved BEFORE the window is sent to its desktop: a
         ; window on another desktop is cloaked, and cloaked windows have no
         ; identity
@@ -2038,20 +2166,14 @@ RuleDialogApply(hwnd, alias, pattern, regex, enabled, keepPos, useProg, desktop,
 CreateRuleAndSave(hwnd, pattern, regex, exe, desktop, follow, keepPos, computers := "", mirror := false) {
     global configIni, titleRules, winInfo
     alias := ""
-    for r in titleRules
-        if (r.regex = regex && r.pattern == pattern && !r.exeRegex && StrLower(r.exe) = StrLower(exe)
-            && RuleClass(r) = "") {
-            alias := r.alias
-            r.enabled := true, r.desktop := desktop, r.follow := follow, r.mirror := mirror
-            ; an identical rule made on another computer gains this one
-            ; rather than getting a twin; "" widens it to every computer
-            if (computers = "")
-                r.computers := ""
-            else if !RuleOnThisComputer(r)
-                r.computers := RuleComputers(r) "," computers
-            WriteRule(r)
-            break
-        }
+    if ((r := FindIdenticalRule(pattern, regex, exe)) != "") {
+        alias := r.alias
+        r.enabled := true, r.desktop := desktop, r.follow := follow, r.mirror := mirror
+        ; an identical rule made on another computer gains this one
+        ; rather than getting a twin; "" widens it to every computer
+        AddRuleComputers(r, computers)
+        WriteRule(r)
+    }
     if (alias = "") {
         alias := SuggestAlias(pattern, exe)
         WriteRule({ alias: alias, pattern: pattern, regex: regex, exe: exe
@@ -2059,6 +2181,8 @@ CreateRuleAndSave(hwnd, pattern, regex, exe, desktop, follow, keepPos, computers
             , mirror: mirror, enabled: true })
     }
     LoadConfig()
+    ; never left behind a rule that would catch the same windows
+    LiftShadowedRule(alias, hwnd)
     ; identity and position first, the desktop move last: a window sent to
     ; another desktop is cloaked, and cloaked windows have no identity
     ; /mirror: the window goes over now, whatever follows - an earlier rule
