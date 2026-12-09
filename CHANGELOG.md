@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- No more dead duplicate rules. A new rule (from the window menu or the
+  list) with the same text, program and regex setting as an existing one -
+  also one for another computer - reuses that rule and widens its computers
+  instead of adding a twin. A new or edited rule that an earlier rule would
+  catch first (its text contains the earlier rule's text, or the window it was
+  made from falls under the earlier rule) is moved in front of that rule, so
+  it acts at once and its position is saved; before, it was saved behind it,
+  never used, and only a toast said so.
+
 - A rule made with "Show on the other PC" ticked sends the window over at
   once in every case. It did not when an earlier rule also fitted the
   window, or when an identical rule had the flag already (so "Always show on

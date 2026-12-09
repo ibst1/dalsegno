@@ -542,13 +542,34 @@ UiAddRule(msg) {
     exeRegex := SubStr(exe, 1, 3) = "re:"
     ; a rule made here is for this computer unless the field says otherwise
     computers := msg.Has("computers") ? RegExReplace(Trim(msg["computers"]), "\s*,\s*", ",") : A_ComputerName
-    WriteRule({ alias: SuggestAlias(pattern, exe), pattern: pattern
-        , regex: msg.Has("regex") && msg["regex"] ? true : false
-        , exe: exeRegex ? SubStr(exe, 4) : exe, exeRegex: exeRegex, cls: "", computers: computers
+    regex := msg.Has("regex") && msg["regex"] ? true : false
+    if exeRegex
+        exe := SubStr(exe, 4)
+    ; the same rule exists (perhaps for another computer): no twin - it is
+    ; switched on and widened to this rule's computers instead
+    if ((r := FindIdenticalRule(pattern, regex, exe, exeRegex)) != "") {
+        r.enabled := true
+        AddRuleComputers(r, computers)
+        if (msg.Has("desktop") && Integer(msg["desktop"]))
+            r.desktop := Integer(msg["desktop"]), r.follow := msg.Has("follow") && msg["follow"] ? true : false
+        if (msg.Has("mirror") && msg["mirror"])
+            r.mirror := true
+        WriteRule(r)
+        LoadConfig()
+        Notify(Format(Tr("ruleExists"), r.alias), Tr("appTitle"))
+        PushState()
+        return
+    }
+    alias := SuggestAlias(pattern, exe)
+    WriteRule({ alias: alias, pattern: pattern, regex: regex
+        , exe: exe, exeRegex: exeRegex, cls: "", computers: computers
         , desktop: msg.Has("desktop") ? Integer(msg["desktop"]) : 0
         , follow: msg.Has("follow") && msg["follow"] ? true : false
         , mirror: msg.Has("mirror") && msg["mirror"] ? true : false, enabled: true })
     LoadConfig()
+    ; a new row goes last - in front of an earlier rule that would catch all
+    ; its windows instead, or it would never act
+    LiftShadowedRule(alias)
     PushState()
 }
 
