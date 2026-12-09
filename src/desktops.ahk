@@ -753,8 +753,11 @@ RestartAfterDisplayChange() {
     if (ScreenSnapshot() = g_screenSnapshot)
         return
     ; a rescue of stranded windows still waiting goes along to the new instance
+    ; and the setup this instance started with, so the next one places the
+    ; open windows for the new setup (ScanWindowsBody)
+    global g_startSetup
     ms := RescuePendingMs()
-    RestartScript(ms ? "/rescue=" ms : "")
+    RestartScript((ms ? "/rescue=" ms " " : "") (g_startSetup != "" ? "/setup=" g_startSetup : ""))
 }
 
 ScreenSnapshot() {

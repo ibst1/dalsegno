@@ -35,6 +35,14 @@
   program move another program's window between desktops, the desktop DLL
   can.
 
+- Fix: windows open when the screens changed kept their old place. A layout
+  change restarts DalSegno, and the new instance never placed the windows it
+  found at start, so the positions saved for the new setup did not apply to
+  them (a second Sectra Bildfönster stayed large on RS, 2026-12-08). The
+  restart now carries the old setup (`/setup=`), and when it differs from
+  the new one, the open windows are placed like new ones. A plain restart
+  still leaves them alone.
+
 - The window menu's Glissando part has **Always show on the other PC
   (rule)…**: the save/rule dialog with "Show on the other PC" ticked and
   "Save this window's position" off, so a rule for windows like this one is
