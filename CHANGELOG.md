@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- A screen switched to another computer (its input set to another source,
+  with the cable in and the power on) counts as off: Windows still has it in
+  the layout, so its windows stayed on a screen showing something else and the
+  cursor could vanish onto it. The helper now also asks the screen for its
+  input source (DDC/CI, VCP 60) and compares it with this PC's input on that
+  screen, learned while someone works on it (cursor and active window on it,
+  mouse or keyboard in use). As with a screen turned off, its windows move to
+  the screens still showing this PC, the cursor stays off it, Glissando leaves
+  it out of the layout - and all comes back when the screen is switched back
+  (2026-12-16).
+
 - A web address as a rule's title (`http://mtcmdpgm01.lund.skane.se/`) is
   trimmed to what the browser shows in the window title: no `http://` or
   `https://`, no query or fragment, no trailing slash. A page without a title

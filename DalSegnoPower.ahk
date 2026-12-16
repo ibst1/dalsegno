@@ -13,6 +13,13 @@
 ;
 ; A screen counts as off after two answers in a row (about 5 s) saying so:
 ;   - it answers "off" (D6 = 2..5), or
+;   - it is on but shows another input (VCP 60, input source) than this PC's:
+;     the screen is switched to another computer, while it stays in this PC's
+;     layout with the cable in and the power on (2026-12-16). Which input is
+;     this PC's is learned: the input the screen shows while someone works on
+;     it - the cursor and the active window on it and the mouse or keyboard
+;     in use, two polls in a row (power.ini, [Input]). Until one is known the
+;     input is not looked at, or
 ;   - it has answered "on" before (remembered in power.ini, also from earlier
 ;     runs) and now does not answer at all, or
 ;   - it never answers (no DDC, as some screens) while every screen that does
@@ -44,7 +51,7 @@ DllCall("SetWindowText", "ptr", A_ScriptHwnd, "str", "DalSegnoPower")
 
 powerMsg := DllCall("RegisterWindowMessage", "str", "DALSEGNO_POWER", "uint")
 debug := A_Args.Length && A_Args[1] = "/debug"
-state := Map()          ; device -> { offRuns, seenOn }
+state := Map()          ; device -> { offRuns, seenOn, id, mine, activeRuns, activeInput }
 inUse := Map()          ; "device|id" -> true: had a fullscreen window - on until it leaves the layout
 displayOn := true, displayOnSince := 0
 lastOff := "", lastInt := 0   ; the last report sent; "" before the first
@@ -83,6 +90,8 @@ Poll() {
         return
     }
     internal := InternalScreens()
+    cursorMon := CursorMonitor()
+    active := A_TimeIdle < 2500   ; mouse or keyboard used since the last poll
     mons := []
     all := Monitors()
     full := FullscreenMonitors()
@@ -95,8 +104,10 @@ Poll() {
         if (n < 1 || n > 32)
             continue
         if !state.Has(dev)
-            state[dev] := { offRuns: 0, seenOn: false, id: MonitorId(dev) }
+            state[dev] := { offRuns: 0, seenOn: false, id: MonitorId(dev), mine: "", activeRuns: 0, activeInput: -1 }
         s := state[dev]
+        if (s.mine = "" && s.id != "")
+            s.mine := MyInputs(s.id)
         if (!s.seenOn && s.id != "")
             s.seenOn := SeenOn(s.id)
         if internal.Has(dev) {
@@ -114,22 +125,30 @@ Poll() {
             continue
         }
         t0 := A_TickCount
-        p := PowerMode(h)     ; 1 on, 2..5 off, -1 no answer
+        p := PowerMode(h, &input)     ; 1 on, 2..5 off, -1 no answer; input: VCP 60, -1 unknown
         answer := (p = 1) ? "on" : (p >= 2 && p <= 5) ? "off" : "none"
         if (answer = "on") {
             if (!s.seenOn && s.id != "")
                 try IniWrite(1, PowerIni(), "SeenOn", s.id)
-            s.seenOn := true, s.offRuns := 0
+            s.seenOn := true
+            LearnInput(s, h, input, cursorMon, active)
+            if (input >= 0 && s.mine != "" && !InStr("," s.mine ",", "," Format("{:02X}", input) ","))
+                answer := "away"     ; on, but showing another computer
         }
-        else if (answer = "off" || s.seenOn)
+        if (answer = "on")
+            s.offRuns := 0
+        else if (answer = "off" || answer = "away" || s.seenOn)
             s.offRuns++
-        mons.Push({ dev: dev, n: n, internal: false, answer: answer, s: s, ms: A_TickCount - t0, p: p })
+        mons.Push({ dev: dev, n: n, internal: false, answer: answer, s: s, ms: A_TickCount - t0
+            , p: p "/" (input >= 0 ? Format("{:02X}", input) : "-") })
     }
-    ; screens without DDC follow the ones with: off when every answering one is off
+    ; screens without DDC follow the ones with: off when every answering one is
+    ; off - turned off, not switched to another computer (no sign of leaving
+    ; the desk)
     answering := 0, answeringOff := 0
     for m in mons
         if (!m.internal && (m.answer != "none" || m.s.seenOn))
-            answering++, answeringOff += (m.s.offRuns >= 2)
+            answering++, answeringOff += (m.s.offRuns >= 2 && m.answer != "away")
     offMask := 0, intMask := 0, line := ""
     for m in mons {
         off := false
@@ -247,18 +266,64 @@ DisplayNumber(dev) {
     return RegExMatch(dev, "i)DISPLAY(\d+)$", &m) ? Integer(m[1]) : 0
 }
 
-; VCP D6 of the screen's first physical monitor; -1 when it does not answer
-PowerMode(hMon) {
+; VCP D6 of the screen's first physical monitor; -1 when it does not answer.
+; When it answers "on", input is its VCP 60 (input source): the low byte, the
+; MCCS value - 0F DisplayPort 1, 11 HDMI 1, 1B a Dell's USB-C (a Dell puts
+; something of its own in the high byte); else -1.
+PowerMode(hMon, &input := -1) {
+    input := -1
     if !DllCall("dxva2\GetNumberOfPhysicalMonitorsFromHMONITOR", "ptr", hMon, "uint*", &n := 0) || n < 1
         return -1
     arr := Buffer(n * (A_PtrSize + 256), 0)
     if !DllCall("dxva2\GetPhysicalMonitorsFromHMONITOR", "ptr", hMon, "uint", n, "ptr", arr)
         return -1
     h := NumGet(arr, 0, "ptr")
-    cur := 0, mx := 0
+    cur := 0, mx := 0, src := 0
     ok := DllCall("dxva2\GetVCPFeatureAndVCPFeatureReply", "ptr", h, "uchar", 0xD6, "ptr", 0, "uint*", &cur, "uint*", &mx)
+    if (ok && cur = 1 && DllCall("dxva2\GetVCPFeatureAndVCPFeatureReply", "ptr", h, "uchar", 0x60, "ptr", 0, "uint*", &src, "uint*", &mx))
+        input := src & 0xFF
     DllCall("dxva2\DestroyPhysicalMonitors", "uint", n, "ptr", arr)
     return ok ? cur : -1
+}
+
+; The inputs that show this PC on the screen with that id, "1B,0F" (hex), from
+; power.ini; "" while none is known yet.
+MyInputs(id) {
+    try return IniRead(PowerIni(), "Input", id, "")
+    return ""
+}
+
+; Someone works on the screen - the cursor and the active window on it, the
+; mouse or keyboard in use, two polls in a row on the same input - so it shows
+; this PC: that input is this PC's. (Not the cursor alone: it wanders onto a
+; screen showing another computer, the active window does not follow it.)
+; Not while it counts as off (the cursor is kept off it then).
+LearnInput(s, hMon, input, cursorMon, active) {
+    if (input < 0 || s.id = "" || s.offRuns >= 2 || cursorMon != hMon || !active
+        || DllCall("MonitorFromWindow", "ptr", DllCall("GetForegroundWindow", "ptr"), "uint", 0, "ptr") != hMon) {
+        s.activeRuns := 0
+        return
+    }
+    s.activeRuns := (s.activeInput = input) ? s.activeRuns + 1 : 1
+    s.activeInput := input
+    hex := Format("{:02X}", input)
+    if (s.activeRuns < 2 || InStr("," s.mine ",", "," hex ","))
+        return
+    s.mine := (s.mine = "") ? hex : s.mine "," hex
+    try IniWrite(s.mine, PowerIni(), "Input", s.id)
+    Log("this PC's input on " s.id ": " s.mine)
+}
+
+; The HMONITOR under the cursor, 0 if none
+CursorMonitor() {
+    prev := DllCall("SetThreadDpiAwarenessContext", "ptr", -4, "ptr")   ; PER_MONITOR_AWARE_V2
+    try {
+        DllCall("GetCursorPos", "int64*", &pt := 0)
+        return DllCall("MonitorFromPoint", "int64", pt, "uint", 0, "ptr")   ; DEFAULTTONULL
+    } finally {
+        if prev
+            DllCall("SetThreadDpiAwarenessContext", "ptr", prev, "ptr")
+    }
 }
 
 ; the device names of the built-in screens (laptop panel), from the display

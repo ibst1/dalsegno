@@ -64,7 +64,9 @@ lives on under `legacy/deskpilot/`; the design of the merge is in
   usually stays in the Windows layout, so Windows never says it is gone; the
   helper process `DalSegnoPower.ahk` asks the screens themselves over DDC/CI
   (power mode) every 2.5 s instead, and a screen without DDC follows the
-  others. A screen that is off is treated as unplugged: left out of the
+  others. A screen switched to another computer's input counts as off too:
+  it answers its input source over DDC/CI, and which input is this PC's is
+  learned while you work on that screen. A screen that is off is treated as unplugged: left out of the
   monitor setup, its windows moved, and if it was the primary screen the
   laptop's own screen becomes primary — for the session only, the saved
   display configuration is untouched. When it is on again, the saved
